@@ -1,3 +1,7 @@
+## 0.2.0 – 2026-12-17
+
+Characters with their own faces, and an impact on the ring for every new blocked bot.
+
 ## 0.1.0 – 2026-12-17
 
 Two rings around the website: who gets in and who is blocked. The first version, in SVG.
