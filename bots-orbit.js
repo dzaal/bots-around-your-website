@@ -1,4 +1,4 @@
-/* Bots around your website 0.2.0: 2D, blocked bots crash into the outer ring
+/* Bots around your website 0.3.0: 2D, a live engine: figures arrive, walk and leave
    https://github.com/dzaal/bots-around-your-website · MIT License · Copyright (c) 2026 Dirk Zaal
    BotsOrbit.draw(element, data) draws it; call it again with new data and the figures come and go. */
 (function(){'use strict';
@@ -33,6 +33,10 @@ const BOT_GROUP_ALIASES={
 const BOT_ACTIONS={banned:['Banned','#c23946','danger'],challenged:['Challenged','#d18a15','warning'],logged:['Logged','#257de0','info'],watch:['Watched','#6a4ce2','info'],skipped:['Skipped','#64748b','neutral'],unknown:['Recorded','#52623b','neutral']};
 function botGroupKey(k){const s=String(k||'other').toLowerCase();return BOT_GROUPS[s]?s:(BOT_GROUP_ALIASES[s]||'other');}
 function botGroupInfo(k){return BOT_GROUPS[botGroupKey(k)]||BOT_GROUPS.other;}
+function countryFlag(code){
+    const cc=String(code||'').trim().toUpperCase();
+    return /^[A-Z]{2}$/.test(cc)?String.fromCodePoint(...[...cc].map(c=>127397+c.charCodeAt(0))):'';
+}
 function siteShot(u){
     let bestUp=null,bestBefore=null;
     for(const i of (u&&u.incidents)||[])for(const s of i.shots||[]){
@@ -98,18 +102,141 @@ function appendBotCharacter(parent,x,y,color,eyeColor,botKey,hostile){
         parent.append(mk('circle',{cx:fx(x-2.3),cy:fx(y-1),r:1.35,fill:eyeColor,stroke:'none'}),mk('circle',{cx:fx(x+2.3),cy:fx(y-1),r:1.35,fill:eyeColor,stroke:'none'}));
     }
 }
-function drawBotHead(svg,x,y,color,eyeColor,ring,standby,fly,wiggleDelay,detail,onPick,onHover,blocked,botKey){
+function createBotAnimationEngine(root){
+    const states=new Map(),events=new Map();
+    let svg=null,bindings=new Map(),geometry=null,last=0,raf=0,hidden=document.hidden;
+    const nowTime=()=>typeof performance!=='undefined'&&performance.now?performance.now():Date.now();
+    const reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const engine={
+        states,events,paused:false,
+        bind(nextSvg,nextBindings,nextGeometry){
+            svg=nextSvg;bindings=nextBindings;geometry=nextGeometry;
+            if(!raf&&!reduced&&typeof requestAnimationFrame==='function')raf=requestAnimationFrame(frame);
+            apply();
+        },
+        addEvent(event){
+            if(!events.has(event.key))events.set(event.key,{event,started:nowTime(),expires:nowTime()+2800});
+        },
+        activeEvents(){return [...events.values()].filter(e=>e.expires>nowTime()).map(e=>e.event);},
+        destroy(){if(raf&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(raf);raf=0;states.clear();events.clear();}
+    };
+    const onVisibility=()=>{hidden=document.hidden;last=0;if(!hidden&&!raf&&!reduced&&typeof requestAnimationFrame==='function')raf=requestAnimationFrame(frame);};
+    document.addEventListener('visibilitychange',onVisibility);
+    function frame(now){
+        raf=typeof requestAnimationFrame==='function'?requestAnimationFrame(frame):0;
+        if(hidden||engine.paused||!geometry){last=now;return;}
+        const dt=Math.min(.05,last?Math.max(0,(now-last)/1000):0);last=now;
+        if(dt)update(dt,now);
+        apply();
+    }
+    function update(dt,now){
+        const g=geometry,walkers=[];
+        for(const [id,s] of states){
+            const b=bindings.get(id);if(!b){states.delete(id);continue;}
+            if(s.phase==='SPAWNING'){
+                s.elapsed+=dt;
+                if(s.elapsed>=s.spawnDelay){s.phase=s.nextPhase;s.elapsed=0;}
+            }else if(s.phase==='APPROACHING'){
+                s.elapsed+=dt;s.radius=s.spawnRadius-(s.spawnRadius-g.innerR)*Math.min(1,s.elapsed/s.arrivalSeconds);
+                if(s.elapsed>=s.arrivalSeconds){
+                    const minimum=(s.width+8)+10,others=[...states.values()].filter(other=>other!==s&&other.phase==='WALKING');
+                    let target=s.angle,bestScore=-1;
+                    const scanStep=Math.max(.08,minimum/g.innerR);
+                    for(let angle=s.minAngle+.04;angle<=s.maxAngle-.04;angle+=scanStep/2){
+                        const score=others.reduce((min,other)=>Math.min(min,Math.abs(other.angle-angle)*g.innerR),Infinity);
+                        if(score>bestScore){bestScore=score;target=angle;}
+                    }
+                    s.angle=target;
+                    s.radius=g.innerR;s.phase='WALKING';s.elapsed=0;s.pauseUntil=0;
+                }
+            }else if(s.phase==='TURNING'){
+                if(now>=s.turnUntil)s.phase='WALKING';
+            }else if(s.phase==='HOSTILE_LOOP'){
+                s.elapsed+=dt;
+                const cycle=2.45,t=s.elapsed%cycle,hit=g.outerR+7;
+                if(t<.78)s.radius=s.spawnRadius-(s.spawnRadius-hit)*(t/.78);
+                else if(t<.94)s.radius=hit;
+                else s.radius=hit+(s.spawnRadius-hit)*Math.min(1,(t-.94)/1.51);
+                s.opacity=t>1.92?Math.max(0,1-(t-1.92)/.53):1;
+            }else if(s.phase==='WALKING'){
+                if(s.pauseUntil&&now<s.pauseUntil)continue;
+                const edge=Math.min(s.angle-s.minAngle,s.maxAngle-s.angle);
+                const edgeDistance=Math.max(.02,Math.min(.18,edge));
+                const desired=s.direction*s.speed;
+                s.velocity+=(desired-s.velocity)*Math.min(1,dt*3.4);
+                if(edgeDistance<.16){s.velocity*=Math.max(0,edgeDistance/.16);if(edgeDistance<.035&&now>=s.turnUntil){s.direction*=-1;s.phase='TURNING';s.turnUntil=now+650;s.velocity=0;}}
+                s.angle+=s.velocity*dt;
+                if(s.angle<s.minAngle){s.angle=s.minAngle;s.direction=1;s.phase='TURNING';s.turnUntil=now+650;}
+                if(s.angle>s.maxAngle){s.angle=s.maxAngle;s.direction=-1;s.phase='TURNING';s.turnUntil=now+650;}
+                walkers.push(s);
+            }
+        }
+        // Predictive separation: all traffic categories share the same inner-ring space.
+        for(let i=0;i<walkers.length;i++)for(let j=i+1;j<walkers.length;j++){
+            const a=walkers[i],b=walkers[j],predA=a.angle+a.velocity*dt,predB=b.angle+b.velocity*dt;
+            const separation=Math.abs(predA-predB)*g.innerR,minimum=(a.width+b.width)/2+10;
+            if(separation<minimum&&Math.sign(a.velocity)!==Math.sign(b.velocity)||separation<minimum&&Math.abs(predA-predB)<Math.abs(a.angle-b.angle)){
+                const nowMs=nowTime();
+                if(nowMs-a.lastTurn>700){a.direction*=-1;a.velocity*=.25;a.lastTurn=nowMs;a.phase='TURNING';a.turnUntil=nowMs+650;}
+                if(nowMs-b.lastTurn>700){b.direction*=-1;b.velocity*=.25;b.lastTurn=nowMs;b.phase='TURNING';b.turnUntil=nowMs+650;}
+            }
+        }
+        for(const e of events.values())if(e.expires<=now)events.delete(e.event.key);
+    }
+    function apply(){
+        if(!svg)return;
+        for(const [id,s] of states){
+            const b=bindings.get(id);if(!b)continue;
+            const p=orbitPoint(geometry.cx,geometry.cy,s.radius,s.angle);
+            b.node.setAttribute('transform','translate('+fx(p.x)+' '+fx(p.y)+')');
+            b.node.style.opacity=s.opacity===undefined?1:String(s.opacity);
+            b.node.dataset.animationState=s.phase;
+            const wig=b.node.querySelector('.bo-wiggle');
+            if(wig){const bob=Math.sin((nowTime()/220)+(s.phase==='WALKING'?s.angle:0))*0.9,scale=Math.max(4,Math.min(22,s.size||12))/12;wig.setAttribute('transform','translate(0 '+fx(bob)+') scale('+fx(scale)+')');}
+        }
+    }
+    return engine;
+}
+function syncBotAnimation(root,svg,pendingHeads,cx,cy,innerR,outerR){
+    const engine=root._BotAnimation||(root._BotAnimation=createBotAnimationEngine(root));
+    const bindings=new Map(),now=typeof performance!=='undefined'&&performance.now?performance.now():Date.now();
+    for(const h of pendingHeads){
+        const id=h.ringName+':'+h.g.key+':'+h.q, node=h.node;
+        bindings.set(id,{node,baseX:h.sx,baseY:h.sy});
+        let s=engine.states.get(id);
+        if(!s){
+            const angle=Math.atan2(h.sy-cy,h.sx-cx),width=h.ringName==='inner'?14:16;
+            const inner=h.ringName==='inner',hostile=!h.g.standby&&h.ringName==='outer';
+            s={id,category:h.botKey,angle,initialAngle:angle,minAngle:angle-Math.PI*.6,maxAngle:angle+Math.PI*.6,
+                radius:inner?outerR+42:(hostile?outerR+42:outerR+7),spawnRadius:inner||hostile?outerR+42:outerR+7,
+                innerR,outerR,direction:botJitter(id)>0?1:-1,speed:(.055+Math.abs(botJitter(id+'speed'))*.07),
+                velocity:0,width:Math.max(4,Math.min(22,h.size||12)),height:Math.max(4,Math.min(22,h.size||12)),size:h.size||12,rotation:0,opacity:1,
+                phase:inner||hostile?'SPAWNING':'STATIC',nextPhase:inner?'APPROACHING':hostile?'HOSTILE_LOOP':'STATIC',
+                spawnDelay:1+Math.abs(botJitter(id+'spawn'))*.18,elapsed:0,arrivalSeconds:.7+Math.abs(botJitter(id+'arrival'))*.5,pauseUntil:0,turnUntil:0,lastTurn:0};
+            engine.states.set(id,s);
+        }else{s.size=h.size||s.size||12;s.width=s.height=s.size;}
+    }
+    for(const [id,s] of engine.states)if(!bindings.has(id))s.missingAt??=now;
+    engine.bind(svg,bindings,{cx,cy,innerR,outerR});
+    return engine;
+}
+function drawBotHead(svg,x,y,color,eyeColor,ring,standby,fly,wiggleDelay,detail,onPick,onHover,blocked,botKey,motion,size){
     const legitimate=ring==='inner',cls='bo-head'+(standby?' is-standby':'')+(fly?' is-incoming':'')+(legitimate?' is-legitimate':'')+(botKey==='visitors'?' is-visitor':'');
     const attrs={class:cls,'data-ring':ring,tabindex:0,role:'button','aria-label':detail};
-    if(fly)attrs.style='--bo-fly-x:'+fx(fly.dx)+'px;--bo-fly-y:'+fx(fly.dy)+'px;animation-delay:'+Math.round(fly.delay)+'ms';
+    if(motion)attrs.style='--bo-drift-x:'+fx(motion.dx)+'px;--bo-drift-y:'+fx(motion.dy)+'px;';
+    attrs['data-character-id']=ring+':'+botKey+':'+String(svg.querySelectorAll('.bo-head').length);
     const g=mk('g',attrs);
     g.append(mk('title',{},detail));
     const wig=mk('g',{class:'bo-wiggle',style:'animation-delay:'+Math.round(wiggleDelay)+'ms'});
-    appendBotCharacter(wig,x,y,color,eyeColor,botKey,ring==='outer');
+    appendBotCharacter(wig,0,0,color,eyeColor,botKey,ring==='outer');
+    const scale=Math.max(4,Math.min(22,Number(size)||12))/12;
+    wig.setAttribute('transform','scale('+fx(scale)+')');
+    g.setAttribute('transform','translate('+fx(x)+' '+fx(y)+')');
     g.append(wig);
     if(onPick){g.addEventListener('click',onPick);g.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();onPick();}});}
     if(onHover){g.addEventListener('mouseenter',ev=>onHover(detail,ev));g.addEventListener('mouseleave',()=>onHover(null));g.addEventListener('focus',ev=>onHover(detail,ev));g.addEventListener('blur',()=>onHover(null));}
     svg.append(g);
+    return g;
 }
 function blockedEventKey(event,index){
     return String(event.id||event.event_id||event.uuid||(
@@ -173,11 +300,13 @@ function drawBotOrbitDiagram(root,orbitCard,data,b,u,incidents){
     const newBlockedEvents=[];
     if(seenEvents){
         for(const event of blockedEvents)if(!seenEvents.has(event.key))newBlockedEvents.push(event);
-    }
+    }else if(root._botsOrbitSimulation)newBlockedEvents.push(...blockedEvents);
     const nextEventKeys=new Set(seenEvents||[]);
     for(const event of blockedEvents)nextEventKeys.add(event.key);
     root._BlockedEventKeys=nextEventKeys;
-    const named=Array.isArray(b.named)?b.named.filter(n=>n&&typeof n==='object'&&Number(n.requests)>0):[];
+    const named=Array.isArray(b.named)?b.named.filter(n=>n&&typeof n==='object'&&Number(n.requests)>0):Array.isArray(b.bots)?b.bots.filter(n=>n&&typeof n==='object'&&Number(n.requests)>0):[];
+    const topIps=(Array.isArray(b.top_ips)?b.top_ips:[]).filter(ip=>ip&&typeof ip==='object'&&ip.ip);
+    for(const incident of incidents)if(incident&&incident.ip&&!topIps.some(ip=>ip.ip===incident.ip))topIps.push(incident);
     const standby=!siteGroups.length&&!blk.groups.length;
     const innerGroups=standby?[
         {key:'ai_search',label:tr('AI search engines'),color:BOT_GROUPS.ai_search[1],eye:BOT_GROUPS.ai_search[2],requests:1,bots:0,standby:true},
@@ -248,13 +377,17 @@ function drawBotOrbitDiagram(root,orbitCard,data,b,u,incidents){
                 const cos=Math.cos(ang),sin=Math.sin(ang);
                 sumCos+=cos;sumSin+=sin;
                 const sx=cx+r*cos,sy=cy+r*sin;
+                const drift=ringName==='inner'?{dx:-sin*(6+Math.abs(jitter)*3),dy:cos*(6+Math.abs(jitter)*3)}:null;
                 const sample=groupNamed.length?groupNamed[q%groupNamed.length]:null;
                 const pct=standby?'':(' ('+Math.max(1,Math.round(val*100/totalVal))+'%)');
                 const ringTag=isBlocked?tr('Blocked bots'):tr('Reaching website');
-                const detail=standby?(g.label+' · '+ringTag+' · '+tr('Awaiting API details')):(g.label+' · '+ringTag+' · '+number(val)+' '+(isBlocked?tr('bots'):tr('requests'))+pct+(sample?' · '+sample.name+' ('+number(sample.requests)+')':''));
+                const ip=topIps.length?topIps[q%topIps.length]:null;
+                const origin=ip?((countryFlag(ip.country_code)||'')+' '+(ip.country||ip.country_code||tr('Unknown country'))+(ip.city?' · '+ip.city:'')):'';
+                const classification=sample&&sample.name?sample.name:g.label;
+                const detail=standby?(g.label+' · '+ringTag+' · '+tr('Awaiting API details')):(g.label+' · '+ringTag+' · '+number(val)+' '+(isBlocked?tr('bots'):tr('requests'))+pct+'\n'+tr('Classification')+': '+classification+(sample?' ('+number(sample.requests)+' '+tr('requests')+')':'')+'\n'+tr('Origin')+': '+(origin||tr('Not available'))+'\n'+tr('IP address')+': '+(ip?.ip||tr('Not available')));
                 const isNew=!root._ResizeRender&&q>=hadCount;
                 const flyDist=230+(q%5)*20;
-                pendingHeads.push({sx,sy,cos,sin,flyDist,isNew,g,ringName,detail,q,idx,isBlocked,botKey:g.key});
+                pendingHeads.push({sx,sy,cos,sin,flyDist,isNew,g,ringName,detail,q,idx,isBlocked,botKey:g.key,motion:drift});
             }
             const mCos=sumCos/headCount,mSin=sumSin/headCount,mAng=Math.atan2(mSin,mCos);
             const c2=Math.cos(mAng),s2=Math.sin(mAng),isRight=c2>=0;
@@ -268,16 +401,22 @@ function drawBotOrbitDiagram(root,orbitCard,data,b,u,incidents){
     const incomingHeads=pendingHeads.filter(h=>h.isNew);
     const staggerStep=incomingHeads.length>1?Math.min(18,620/(incomingHeads.length-1)):0;
     let inIdx=0;
+    const maxInnerHeads=Math.max(1,Math.floor((Math.PI*2*innerR)/22));
+    const densityScale=Math.min(1,Math.sqrt(maxInnerHeads/Math.max(1,pendingHeads.filter(h=>h.ringName==='inner').length)));
     for(const h of pendingHeads){
-        const fly=h.isNew&&!h.isBlocked?{dx:h.cos*h.flyDist,dy:h.sin*h.flyDist,delay:(inIdx++)*staggerStep}:null;
+        const fly=h.isNew&&!h.isBlocked&&h.ringName!=='inner'?{dx:h.cos*h.flyDist,dy:h.sin*h.flyDist,delay:(inIdx++)*staggerStep}:null;
         const wigDelay=1050+((h.q*370+h.idx*610)%3400);
-        drawBotHead(svg,h.sx,h.sy,h.g.color,h.g.eye,h.ringName,h.g.standby,fly,wigDelay,h.detail,()=>{readout.textContent=h.detail;},showBalloon,false,h.botKey);
+        h.size=h.ringName==='inner'?Math.max(8,Math.min(22,18*densityScale)):18;
+        h.node=drawBotHead(svg,h.sx,h.sy,h.g.color,h.g.eye,h.ringName,h.g.standby,fly,wigDelay,h.detail,()=>{readout.textContent=h.detail;},showBalloon,false,h.botKey,h.motion,h.size);
     }
-    const animatedEvents=newBlockedEvents.slice(0,8);
-    animatedEvents.forEach((event,index)=>drawBlockedEvent(svg,event,cx,cy,outerR,index));
-    const overflow=Math.max(0,newBlockedEvents.length-animatedEvents.length);
+    const engine=root._BotAnimation||(root._BotAnimation=createBotAnimationEngine(root));
+    for(const event of newBlockedEvents)engine.addEvent(event);
+    const activeEvents=(typeof requestAnimationFrame==='function'?engine.activeEvents():newBlockedEvents).slice(0,8);
+    activeEvents.forEach((event,index)=>drawBlockedEvent(svg,event,cx,cy,outerR,index));
+    const overflow=Math.max(0,engine.activeEvents().length-8);
     root._BlockedEventOverflow=overflow;
     if(overflow)readout.textContent=tr('Blocked events')+': '+number(newBlockedEvents.length)+' · '+number(overflow)+' '+tr('queued');
+    syncBotAnimation(root,svg,pendingHeads,cx,cy,innerR,outerR);
     root._BotHeadCounts=nextHeads;
     distributeOrbitLabels(rightLabels,cy,28,28,572);
     distributeOrbitLabels(leftLabels,cy,28,28,572);
@@ -331,8 +470,8 @@ function summary(data){
     const g=groups[f.kind]??={group:f.kind,requests:0,bots:0};g.requests+=req;g.bots++;top_ips.push({ip:id,kind:f.kind,requests:req,country_code:f.country});if(f.name)named.push({kind:f.kind,name:f.name,requests:req});});
   return [{available:true,groups:Object.values(groups),blocked:{by_group:Object.values(blocked)},named,top_ips,unique_addresses:top_ips.length},incidents];
 }
-const style=document.createElement('style');style.textContent=".bots-orbit{font-family:system-ui,sans-serif;font-size:13px;color:#26321b}\n.bots-orbit .bo-orbit-svg{display:block;width:100%;max-width:760px;height:auto;margin:4px auto;overflow:visible}\n.bots-orbit .bo-ring-outline{fill:none;stroke:#cbd5e1;stroke-width:1.15}\n.bots-orbit .bo-site-frame{fill:none;stroke:#94a3b8;stroke-width:1.5}\n.bots-orbit .bo-site-bar{stroke:#cbd5e1;stroke-width:1.5}\n.bots-orbit .bo-site-border{fill:none;stroke:#172846;stroke-width:1.5}\n.bots-orbit .bo-empty-title{font-size:13px;font-weight:700;fill:#172846}\n.bots-orbit .bo-empty-sub{font-size:11px;fill:#64748b}\n.bots-orbit .bo-site-title{font-size:12.5px;font-weight:700;fill:#fff}\n.bots-orbit .bo-site-sub{font-size:10.5px;fill:#cbd5e1}\n.bots-orbit .bo-head{cursor:pointer;transition:opacity .12s ease}\n.bots-orbit .bo-head:hover,.bots-orbit .bo-head:focus-visible{opacity:.82;outline:none}\n.bots-orbit .bo-head.is-standby{opacity:.52}\n.bots-orbit .bo-head.is-legitimate.is-incoming{animation:boBotFadeIn .24s ease-out both}\n.bots-orbit .bo-head.is-legitimate .bo-wiggle{animation:boBotBlink 4.8s ease-in-out infinite}\n.bots-orbit .bo-event{transform-box:fill-box;transform-origin:center;animation:boBotCollision 1.65s cubic-bezier(.18,.84,.24,1) both}\n.bots-orbit .bo-event-character{transform-box:fill-box;transform-origin:center;animation:boBotReboundSpin 1.65s cubic-bezier(.18,.84,.24,1) both}\n.bots-orbit .bo-impact{opacity:0;transform-box:fill-box;transform-origin:center;animation:boBotImpact .6s ease-out both}\n.bots-orbit .bo-impact-arc,.bots-orbit .bo-impact-line{fill:none;stroke:var(--bo-impact-color,#dc2626);stroke-linecap:round;vector-effect:non-scaling-stroke}\n.bots-orbit .bo-impact-arc{stroke-width:3}\n.bots-orbit .bo-impact-line{stroke-width:1.5}\n.bots-orbit .bo-impact-wave{fill:none;stroke:var(--bo-impact-color,#dc2626);stroke-width:1.4;opacity:.7;vector-effect:non-scaling-stroke}\n.bots-orbit .bots-orbit-card.is-animation-paused .bo-event,.bots-orbit .bots-orbit-card.is-animation-paused .bo-event-character,.bots-orbit .bots-orbit-card.is-animation-paused .bo-impact,.bots-orbit .bots-orbit-card.is-animation-paused .bo-wiggle{animation-play-state:paused}\n.bots-orbit .bo-orbit-labels{opacity:0;pointer-events:none;animation:boBotLabelsIn .26s ease-out .72s both}\n.bots-orbit .bots-orbit-card{position:relative}\n.bots-orbit .bo-hover-balloon{position:absolute;z-index:5;max-width:210px;padding:8px 10px;border:1px solid #94a3b8;border-radius:7px;background:#172846;color:#fff;box-shadow:0 8px 18px rgba(15,23,42,.22);font-size:11.5px;line-height:1.35;pointer-events:none}\n.bots-orbit .bo-hover-balloon[hidden]{display:none}\n.bots-orbit .bo-ring-legend{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 6px}\n.bots-orbit .bo-ring-pill{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;background:#f1f5f9;border:1px solid #cbd5e1;font-size:11.5px;font-weight:600;color:#172846}\n.bots-orbit .bo-ring-pill.is-outer{background:#fff6f5;border-color:#f3d0cc;color:#991b1b}\n@keyframes boBotFadeIn{from{opacity:0}to{opacity:1}}\n@keyframes boBotCollision{0%{transform:translate(var(--bo-event-start-x,0px),var(--bo-event-start-y,0px)) scale(.78);opacity:0}10%{opacity:1}40%{transform:translate(0,0) scale(1);opacity:1}46%{transform:translate(0,0) scale(.65,1.18);opacity:1}52%{transform:translate(0,0) scale(1.18,.65);opacity:1}58%{transform:translate(0,0) scale(1);opacity:1}100%{transform:translate(var(--bo-event-return-x,0px),var(--bo-event-return-y,0px)) scale(.72);opacity:0}}\n@keyframes boBotReboundSpin{0%,36%{transform:rotate(0deg)}100%{transform:rotate(var(--bo-event-rotation,76deg))}}\n@keyframes boBotImpact{0%{opacity:0;transform:scale(.55)}18%{opacity:1;transform:scale(1)}65%{opacity:.85;transform:scale(1.18)}100%{opacity:0;transform:scale(1.42)}}\n@keyframes boBotLabelsIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}\n@keyframes boBotBlink{0%,42%,48%,100%{opacity:1}45%{opacity:.42}}\n@media (prefers-reduced-motion:reduce){.bots-orbit .bo-head.is-legitimate.is-incoming,.bots-orbit .bo-event,.bots-orbit .bo-event-character,.bots-orbit .bo-impact,.bots-orbit .bo-orbit-labels{animation:none!important;opacity:1}.bots-orbit .bo-impact{display:none}}\n.bots-orbit .bo-leader{fill:none;stroke-width:1.1;opacity:.75}\n.bots-orbit .bo-orbit-label{font-size:12px;font-weight:700;fill:#172846}\n.bots-orbit .bo-orbit-label.is-standby{fill:#475569}\n.bots-orbit .bo-orbit-sub{font-size:11px;fill:#64748b;font-variant-numeric:tabular-nums}\n.bots-orbit .bo-readout{margin:6px 0 0;padding:8px 10px;border-radius:6px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12.5px;color:#172846}\n@media (prefers-reduced-motion:reduce){.bots-orbit .bo-wm-arc-flow,.bots-orbit .bo-wm-live-pill i,.bots-orbit .bo-head.is-incoming,.bots-orbit .bo-wiggle{animation:none}}";document.head.append(style);
-window.BotsOrbit={version:'0.2.0',draw(root,data){
+const style=document.createElement('style');style.textContent=".bots-orbit{font-family:system-ui,sans-serif;font-size:13px;color:#26321b}\n.bots-orbit .bo-orbit-svg{display:block;width:100%;max-width:760px;height:auto;margin:4px auto;overflow:visible}\n.bots-orbit .bo-ring-outline{fill:none;stroke:#cbd5e1;stroke-width:1.15}\n.bots-orbit .bo-site-frame{fill:none;stroke:#94a3b8;stroke-width:1.5}\n.bots-orbit .bo-site-bar{stroke:#cbd5e1;stroke-width:1.5}\n.bots-orbit .bo-site-border{fill:none;stroke:#172846;stroke-width:1.5}\n.bots-orbit .bo-empty-title{font-size:13px;font-weight:700;fill:#172846}\n.bots-orbit .bo-empty-sub{font-size:11px;fill:#64748b}\n.bots-orbit .bo-site-title{font-size:12.5px;font-weight:700;fill:#fff}\n.bots-orbit .bo-site-sub{font-size:10.5px;fill:#cbd5e1}\n.bots-orbit .bo-head{cursor:pointer;transition:opacity .12s ease}\n.bots-orbit .bo-head:hover,.bots-orbit .bo-head:focus-visible{opacity:.82;outline:none}\n.bots-orbit .bo-head.is-standby{opacity:.52}\n.bots-orbit .bo-head.is-legitimate .bo-wiggle{transform-box:fill-box;transform-origin:center;animation:none}\n.bots-orbit .bo-event{transform-box:fill-box;transform-origin:center;animation:boBotCollision 2.7s cubic-bezier(.18,.84,.24,1) both}\n.bots-orbit .bo-event-character{transform-box:fill-box;transform-origin:center;animation:boBotReboundSpin 2.7s cubic-bezier(.18,.84,.24,1) both}\n.bots-orbit .bo-impact{opacity:0;transform-box:fill-box;transform-origin:center;animation:boBotImpact .6s ease-out both}\n.bots-orbit .bo-impact-arc,.bots-orbit .bo-impact-line{fill:none;stroke:var(--bo-impact-color,#dc2626);stroke-linecap:round;vector-effect:non-scaling-stroke}\n.bots-orbit .bo-impact-arc{stroke-width:3}\n.bots-orbit .bo-impact-line{stroke-width:1.5}\n.bots-orbit .bo-impact-wave{fill:none;stroke:var(--bo-impact-color,#dc2626);stroke-width:1.4;opacity:.7;vector-effect:non-scaling-stroke}\n.bots-orbit .bots-orbit-card.is-animation-paused .bo-event,.bots-orbit .bots-orbit-card.is-animation-paused .bo-event-character,.bots-orbit .bots-orbit-card.is-animation-paused .bo-impact,.bots-orbit .bots-orbit-card.is-animation-paused .bo-wiggle{animation-play-state:paused}\n.bots-orbit .bo-orbit-labels{opacity:0;pointer-events:none;animation:boBotLabelsIn .26s ease-out .72s both}\n.bots-orbit .bots-orbit-card{position:relative}\n.bots-orbit .bo-hover-balloon{position:absolute;z-index:5;max-width:250px;padding:8px 10px;border:1px solid #94a3b8;border-radius:7px;background:#172846;color:#fff;box-shadow:0 8px 18px rgba(15,23,42,.22);font-size:11.5px;line-height:1.35;white-space:pre-line;pointer-events:none}\n.bots-orbit .bo-hover-balloon[hidden]{display:none}\n.bots-orbit .bo-ring-legend{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 6px}\n.bots-orbit .bo-ring-pill{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;background:#f1f5f9;border:1px solid #cbd5e1;font-size:11.5px;font-weight:600;color:#172846}\n.bots-orbit .bo-ring-pill.is-outer{background:#fff6f5;border-color:#f3d0cc;color:#991b1b}\n@keyframes boBotLegitimateMotion{0%{transform:translate(0,0) rotate(-3deg);opacity:.78}50%{transform:translate(var(--bo-drift-x,0px),var(--bo-drift-y,0px)) rotate(3deg);opacity:1}100%{transform:translate(0,0) rotate(-3deg);opacity:.78}}\n@keyframes boBotCollision{0%{transform:translate(var(--bo-event-start-x,0px),var(--bo-event-start-y,0px)) scale(.78);opacity:0}8%{opacity:1}42%{transform:translate(0,0) scale(1);opacity:1}48%{transform:translate(0,0) scale(.65,1.18);opacity:1}54%{transform:translate(0,0) scale(1.18,.65);opacity:1}62%{transform:translate(0,0) scale(1);opacity:1}100%{transform:translate(var(--bo-event-return-x,0px),var(--bo-event-return-y,0px)) scale(.72);opacity:0}}\n@keyframes boBotReboundSpin{0%,38%{transform:rotate(0deg)}100%{transform:rotate(var(--bo-event-rotation,76deg))}}\n@keyframes boBotImpact{0%{opacity:0;transform:scale(.55)}18%{opacity:1;transform:scale(1)}65%{opacity:.85;transform:scale(1.18)}100%{opacity:0;transform:scale(1.42)}}\n@keyframes boBotLabelsIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}\n@keyframes boBotBlink{0%,42%,48%,100%{opacity:1}45%{opacity:.42}}\n@media (prefers-reduced-motion:reduce){.bots-orbit .bo-head.is-legitimate,.bots-orbit .bo-event,.bots-orbit .bo-event-character,.bots-orbit .bo-impact,.bots-orbit .bo-orbit-labels{animation:none!important;opacity:1}.bots-orbit .bo-impact{display:none}}\n.bots-orbit .bo-leader{fill:none;stroke-width:1.1;opacity:.75}\n.bots-orbit .bo-orbit-label{font-size:12px;font-weight:700;fill:#172846}\n.bots-orbit .bo-orbit-label.is-standby{fill:#475569}\n.bots-orbit .bo-orbit-sub{font-size:11px;fill:#64748b;font-variant-numeric:tabular-nums}\n.bots-orbit .bo-readout{margin:6px 0 0;padding:8px 10px;border-radius:6px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12.5px;color:#172846}\n@media (prefers-reduced-motion:reduce){.bots-orbit .bo-wm-arc-flow,.bots-orbit .bo-wm-live-pill i,.bots-orbit .bo-head.is-incoming,.bots-orbit .bo-wiggle{animation:none}}";document.head.append(style);
+window.BotsOrbit={version:'0.3.0',draw(root,data){
   const [b,incidents]=summary(data);screenshot=data.screenshot||'';root.classList.add('bots-orbit');root.querySelector('.bots-orbit-card')?.remove();
   const card=el('section',null,'bots-orbit-card');root.append(card);root._botsOrbitSimulation=true;
   drawBotOrbitDiagram(root,card,{website:data.site},b,screenshot?{incidents:[{shots:[{id:'1',kind:'up',taken:data.taken||0}]}]}:{},incidents);
