@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bots around your website</title>
+<style>
+body{margin:0;background:#f1f5f9;color:#0b2d4f;font:15px/1.5 system-ui,sans-serif}main{max-width:1100px;margin:0 auto;padding:20px}h1{margin:0 0 4px;font-size:26px}p{margin:0 0 14px;color:#475569}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}button,label{padding:7px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:inherit;font:inherit;cursor:pointer}button[aria-pressed=true]{background:#0b2d4f;color:#fff}
+#orbit{padding:12px;border:1px solid #e2e8f0;border-radius:12px;background:#fff}#error{color:#b32620}
+</style></head><body><main>
+<h1>Bots around your website</h1><p>Every figure is one visitor or bot. The data is made up: see the files in <code>data/</code>.</p>
+<nav><button data-file="example" aria-pressed="true">Ordinary day</button><button data-file="quiet">Quiet night</button><button data-file="attack">Under attack</button><label><input type="checkbox" id="live"> Let the numbers change</label></nav>
+<div id="orbit"></div><p id="error"></p>
+</main>
+<script src="bots-orbit.js"></script>
+<script>
+const box = document.getElementById('orbit');
+let data = null;
+async function load(name) {
+  document.querySelectorAll('[data-file]').forEach(b => b.setAttribute('aria-pressed', b.dataset.file === name));
+  try { data = await (await fetch('data/' + name + '.json')).json(); BotsOrbit.draw(box, data); }
+  catch (e) { document.getElementById('error').textContent = 'The data could not be read. Open this page through a web server, for example: npx serve'; console.error(e); }
+}
+document.querySelectorAll('[data-file]').forEach(b => b.addEventListener('click', () => load(b.dataset.file)));
+// Every 5 seconds a few figures leave and a few new ones come, as new numbers from a server would do
+setInterval(() => {
+  if (!data || !document.getElementById('live').checked) return;
+  const f = data.figures.filter(() => Math.random() > 0.12), some = data.figures.filter(() => Math.random() > 0.86);
+  data = { ...data, figures: [...f, ...some.map(x => ({ ...x }))] };
+  BotsOrbit.draw(box, data);
+}, 5000);
+load('example');
+</script></body></html>

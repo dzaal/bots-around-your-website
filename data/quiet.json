@@ -1,0 +1,15 @@
+{
+  "site": "shop.example",
+  "period": "A quiet night",
+  "screenshot": "data/screenshot.svg",
+  "figures": [
+    {"kind": "visitors", "requests": 20},
+    {"kind": "visitors", "requests": 5},
+    {"kind": "visitors", "requests": 8},
+    {"kind": "search", "name": "Googlebot", "country": "US", "requests": 47},
+    {"kind": "search", "name": "Bingbot", "country": "US", "requests": 1},
+    {"kind": "search", "name": "DuckDuckBot", "country": "US", "requests": 1},
+    {"kind": "service", "name": "UptimeRobot", "country": "US", "requests": 47},
+    {"kind": "imitation", "country": "RO", "requests": 37}
+  ]
+}
