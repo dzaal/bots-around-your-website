@@ -2,9 +2,9 @@
 
 Every visitor and every bot on your website is a figure. Good bots and people come in, bad bots bounce off.
 
-![Version 0.3.0](docs/preview.png)
+![Version 0.4.0](docs/preview.png)
 
-Version 0.3.0: 2D, figures arrive, walk and leave.
+Version 0.4.0: 2D, robots with faces, zoom and labels you can drag.
 
 ```html
 <div id="orbit"></div>

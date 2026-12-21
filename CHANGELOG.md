@@ -1,3 +1,7 @@
+## 0.4.0 – 2026-12-21
+
+Good robots smile, bad ones frown. An arrow from every label to the closest figure of its kind.
+
 ## 0.3.0 – 2026-12-17
 
 One animation loop keeps the state of every figure, so new numbers no longer restart the picture.
