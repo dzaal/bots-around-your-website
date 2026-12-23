@@ -1,4 +1,4 @@
-/* Bots around your website 0.5.0: canvas, everyone steers around everyone
+/* Bots around your website 0.6.0: 3D, a disk in perspective that turns with the mouse
    https://github.com/dzaal/bots-around-your-website · MIT License · Copyright (c) 2026 Dirk Zaal
    BotsOrbit.draw(element, data) draws it; call it again with new data and the figures come and go. */
 (function(){'use strict';
@@ -16,147 +16,157 @@ const CONFIG={
   height:360,heightSmall:290,small:440,           // height of the picture; the lower one below this width
   outer:{maxRx:360,side:60,sideShare:.13,top:44}, // room outside the outer perimeter
   inner:.8,                                       // inner perimeter as a share of the outer one
-  ring:'#d5dee8',shield:'#8aa4d6',
-  figure:{radius:10,scale:.92,minScale:.5,gap:1.12,fill:.62}, // size of a figure; it shrinks to minScale in a crowd
-  spread:.26,anywhere:.14,margin:16,              // spread around the direction (radians), share of bad bots from anywhere, start outside the picture
+  camera:{disk:30,distance:45},                   // a disk of 30 metres seen from 45 metres off its centre: figures at the front are twice as large as at the back
+  ring:'#c9d5e2',shield:'#8aa4d6',floor:['#f8fafd','#e9f0f9'],shadow:'#0b2d4f',
+  monitor:{w:64,low:17,high:57,thick:5,angle:70},  // the website: size, from low to high above its foot, degrees between the monitor and the ground
+  figure:{radius:10,scale:.92,minScale:.5,gap:1.12,fill:.62,lift:.8}, // size of a figure; it shrinks to minScale in a crowd
+  spread:.26,anywhere:.14,far:2.2,site:56,        // spread around the direction (radians), share of bad bots from anywhere, start at 2.2 × the outer radius, room of the website
   // The rebound starts at the incoming speed and stops after rebound seconds (easeOutQuad): distance = speed × rebound / 2 = 30–40 px
   bad:{speed:[200,266],rebound:.3,perSecond:4.5,minGap:.09,wait:[0,.35],max:200},
   arc:{length:46,width:7,seconds:.75,color:'#1e3a8a'},
-  good:{speed:[75,125],brake:110,dwell:[10,60],fill:8,gap:[.07,1.2],retire:[.12,.5],wait:[0,.5]},
-  flock:{separation:130,cohesion:4,spring:.7,damping:2.6,edge:160,maxSpeed:22},
+  good:{speed:[90,150],dwell:[10,60],fill:8,gap:[.07,1.2],retire:[.12,.5],wait:[0,.5]},
+  // Steering: how far a walker looks ahead, how much it winds by itself, how those who stay give way; touch 1 = the rims meet
+  crowd:{space:1.9,look:80,sway:.32,wave:5,foresee:.25,turn:7,calm:4,separation:110,aside:34,cohesion:3,spring:.8,edge:60,maxSpeed:24,hurry:75,touch:1.06,shove:260},
   drift:{size:[3,8],period:[9,19]},
+  turn:{stop:1.2,max:7,key:.35},                  // a release lets the scene turn on and slow down to nothing (easeOutQuad) in stop seconds
   zoom:{max:6,wheel:.0016,ease:13,click:5}};
-// The nearest point of an ellipse around 0,0
-function orbNear(a,b,x,y){
-  const px=Math.abs(x),py=Math.abs(y);let tx=Math.SQRT1_2,ty=Math.SQRT1_2;
-  for(let i=0;i<6;i++){
-    const ex=(a*a-b*b)*tx*tx*tx/a,ey=(b*b-a*a)*ty*ty*ty/b,r=Math.hypot(a*tx-ex,b*ty-ey),qx=px-ex,qy=py-ey,q=Math.hypot(qx,qy)||1e-9;
-    tx=Math.min(1,Math.max(0,(qx*r/q+ex)/a));ty=Math.min(1,Math.max(0,(qy*r/q+ey)/b));const n=Math.hypot(tx,ty)||1;tx/=n;ty/=n;
-  }
-  return [x<0?-a*tx:a*tx,y<0?-b*ty:b*ty];
-}
+// The perimeters are circles on the ground, seen in perspective. Ground: 0,0 is the website, y points to the viewer of the first
+// picture, 1 unit = 1 pixel at the centre. Such a circle is an ellipse on the screen whose centre lies below that of the disk
 function orbGeometry(W){
   const C=CONFIG,o=C.outer,H=W<C.small?C.heightSmall:C.height,rx=Math.max(70,Math.min(o.maxRx,W/2-Math.max(o.side,W*o.sideShare))),ry=Math.min(H/2-o.top,rx*1.2);
-  return {W,H,cx:W/2,cy:H/2,rx,ry,ix:rx*C.inner,iy:ry*C.inner};
+  const q=C.camera.disk/2/C.camera.distance,k=ry*(1-q*q)/q,sky=H/2-ry/q,R=rx*Math.sqrt(1-q*q),D=R/q,ri=R*C.inner;
+  const ring=share=>{const p=q*share,n=1-p*p;return {y:sky+k/n,rx:R*share/Math.sqrt(n),ry:k*p/n};},i=ring(C.inner);
+  const far=1/(1-(q*C.inner)**2);
+  return {W,H,cx:W/2,cy:sky+k,rx,ry,oy:H/2,ix:i.rx,iy:i.ry,icy:i.y,ring,R,D,ri,site:Math.min(C.site,ri*.42),far:R*C.far,sky,k,front:(H-sky)/k,crowd:far*far*(1+(q*C.inner)**2/4)};
 }
+// A point of the ground on the screen, the scene turned by an angle with cosine c and sine s, h above the ground: [x, y, size]
+function orbProject(G,x,y,c,s,h=0){const z=G.D/Math.max(G.D*.1,G.D-(x*s+y*c));return [G.cx+(x*c-y*s)*z,G.sky+(G.k-h)*z,z];}
 // How many figures fit inside the inner perimeter, and how large they are when n of them are there
 function orbRoom(G,n){
-  const f=CONFIG.figure,area=(Math.PI*G.ix*G.iy-90*76)*f.fill,cell=2*f.radius*f.gap;
+  const f=CONFIG.figure,area=(Math.PI*G.ix*G.iy-90*76)*f.fill/G.crowd,cell=2*f.radius*f.gap;
   return {max:Math.max(1,Math.floor(area/(cell*f.minScale)**2)),scale:Math.max(f.minScale,Math.min(f.scale,Math.sqrt(area/Math.max(1,n))/cell))};
 }
-// The simulation. setTargets() says how many figures every kind may have, step(dt) moves time on; it knows nothing of the screen
-// or of where the numbers come from. A figure counts for its kind from SPAWNING until REMOVED
+// The simulation, on the ground: it knows nothing of the screen, of the angle it is seen from or of where the numbers come from.
+// setTargets() says how many figures every kind may have, step(dt) moves time on. A figure counts for its kind from SPAWNING until REMOVED
 function orbEngine(rnd=Math.random){
-  const C=CONFIG,N=20,live=[],pool=[],arcs=[],groups=new Map(),between=r=>r[0]+(r[1]-r[0])*rnd(),bell=()=>rnd()+rnd()+rnd()-1.5;
-  let G=null,scale=C.figure.scale,wanted=0,lastBad=-1,clock=0,cols=0,rows=0,heads=new Int32Array(0);
+  const C=CONFIG,live=[],pool=[],arcs=[],groups=new Map(),between=r=>r[0]+(r[1]-r[0])*rnd(),bell=()=>rnd()+rnd()+rnd()-1.5;
+  let G=null,scale=C.figure.scale,space=1,wanted=0,lastBad=-1,clock=0,cols=0,heads=new Int32Array(0);
   const radius=()=>C.figure.radius*scale;
-  // The size follows the figures that are there, also those still leaving after a drop in the numbers
-  const wantScale=()=>{let n=0;for(const e of live)if(!e.bad)n++;return orbRoom(G,Math.max(n,wanted)).scale;};
-  // The place of the website: its icon and the name below it
-  const onSite=(x,y,m)=>Math.abs(x-G.cx)<34+m&&y>G.cy-29-m&&y<G.cy+31+m;
-  const inInner=(x,y,m)=>((x-G.cx)/(G.ix-m))**2+((y-G.cy)/(G.iy-m))**2<=1;
-  // Where a ray from the centre leaves the picture, plus the margin
-  function edge(a){
-    const c=Math.cos(a),s=Math.sin(a),m=C.margin,d=Math.min((G.W/2+m)/Math.max(1e-6,Math.abs(c)),(G.H/2+m)/Math.max(1e-6,Math.abs(s)));
-    return [G.cx+c*d,G.cy+s*d];
-  }
-  // A route is a quadratic curve stored as N+1 points with the distance travelled at each
-  function route(e,x0,y0,x1,y1,x2,y2){
-    let px=x0,py=y0,len=0;e.seg=1;
-    for(let i=0;i<=N;i++){const t=i/N,u=1-t,x=u*u*x0+2*u*t*x1+t*t*x2,y=u*u*y0+2*u*t*y1+t*t*y2;len+=Math.hypot(x-px,y-py);e.path[i*3]=px=x;e.path[i*3+1]=py=y;e.path[i*3+2]=len;}
-    e.len=len;
-  }
-  function follow(e,s){
-    const p=e.path;while(e.seg<N&&p[e.seg*3+2]<s)e.seg++;
-    const i=e.seg*3,a=p[i-1],f=Math.min(1,Math.max(0,(s-a)/((p[i+2]-a)||1)));e.ax=p[i-3]+(p[i]-p[i-3])*f;e.ay=p[i-2]+(p[i+1]-p[i-2])*f;
-  }
+  // The size follows the figures that are there, also those still leaving after a drop in the numbers; space: the distance they keep
+  function crowded(){let n=0;for(const e of live)if(!e.bad)n++;n=Math.max(1,n,wanted);const want=orbRoom(G,n).scale,free=Math.PI*((G.ri-radius())**2-(G.site+path()+radius())**2);
+    space=Math.max(1.08,Math.min(C.crowd.space,Math.sqrt(free*.66/n)/(2*C.figure.radius*want)));return want;}
+  // Room kept free around the website, wide enough to walk through
+  const path=()=>Math.min(radius()*2.5,G.ri*.1);
+  const inside=(x,y,r)=>{const d=Math.hypot(x,y);return d<=G.ri-r-2&&d>=G.site+path()+r;};
   // A free place inside the inner perimeter, near the figures of the same kind on the side they come from
   function place(g){
-    const r=radius(),need=2*r*C.figure.gap+3,m=r+3,hx=G.cx+G.ix*.66*Math.cos(g.dir),hy=G.cy+G.iy*.66*Math.sin(g.dir);let best=null,top=-Infinity;
+    const r=radius(),need=2*r*space+2,hx=G.ri*.66*Math.cos(g.dir),hy=G.ri*.66*Math.sin(g.dir);let best=null,top=-Infinity;
     for(let i=0;i<60;i++){
       if(i>=28&&best&&top>-1e3)break;
-      const a=i<20?g.dir+bell()*(.35+i*.07):rnd()*2*Math.PI,f=Math.sqrt(.1+.9*rnd()),x=G.cx+G.ix*f*Math.cos(a),y=G.cy+G.iy*f*Math.sin(a);
-      if(!inInner(x,y,m)||onSite(x,y,m))continue;
+      const a=i<20?g.dir+bell()*(.35+i*.07):rnd()*2*Math.PI,f=G.ri*Math.sqrt(.1+.9*rnd()),x=f*Math.cos(a),y=f*Math.sin(a);if(!inside(x,y,r))continue;
       let near=need;for(const o of live)if(!o.bad&&o.state!=='DEPARTING'){const d=Math.hypot(o.dx-x,o.dy-y);if(d<near)near=d;}
       const score=-(need-near)*8-Math.hypot(x-hx,y-hy)*.25;if(score>top){top=score;best=[x,y];}
     }
-    return best||[G.cx+G.ix*.7*Math.cos(g.dir),G.cy+G.iy*.7*Math.sin(g.dir)];
+    return best||[G.ri*.75*Math.cos(g.dir),G.ri*.75*Math.sin(g.dir)];
   }
-  // Straight at the website from x,y: how far until the rim of the figure touches the outer perimeter, and where it touches
-  function aim(e,x,y){
-    const dx=G.cx-x,dy=G.cy-y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d,r=radius(),cut=d-1/Math.hypot(ux/G.rx,uy/G.ry);let lo=0,hi=Math.max(0,cut),n;
-    for(let i=0;i<22;i++){const m=(lo+hi)/2,qx=x+ux*m-G.cx,qy=y+uy*m-G.cy;n=orbNear(G.rx,G.ry,qx,qy);if(Math.hypot(qx-n[0],qy-n[1])>r)lo=m;else hi=m;}
-    n=orbNear(G.rx,G.ry,x+ux*hi-G.cx,y+uy*hi-G.cy);
-    e.ax=x;e.ay=y;e.ux=ux;e.uy=uy;e.len=hi;e.hit=Math.atan2(n[1]/G.ry,n[0]/G.rx);
-  }
+  // A bad bot comes straight at the website: it flies until its rim touches the outer perimeter
+  function aim(e,a,d){e.from=a;e.ux=-Math.cos(a);e.uy=-Math.sin(a);e.ax=e.x=-e.ux*d;e.ay=e.y=-e.uy*d;e.len=Math.max(0,d-G.R-radius());}
   // The address a new figure stands for: the least used one of its kind
   function record(g){let best=null;for(const q of g.recs)if(!best||q.used<best.used)best=q;if(best)best.used++;return best;}
+  const angle=g=>g.bad&&rnd()<C.anywhere?rnd()*2*Math.PI:g.dir+bell()*2*C.spread;
+  // Everyone starts and ends at the same distance, where nothing is visible yet: so it fits every angle the scene is seen from
   function spawn(g){
-    const e=pool.pop()||{path:new Float32Array((N+1)*3)};
-    e.g=g;e.bad=g.bad;e.rec=record(g);e.state='SPAWNING';e.t=0;e.alpha=1;e.ox=e.oy=e.vx=e.vy=0;e.moved=0;
-    const a=g.bad&&rnd()<C.anywhere?rnd()*2*Math.PI:g.dir+bell()*2*C.spread,[x,y]=edge(a);e.from=a;
-    if(g.bad){e.v=between(C.bad.speed);e.wait=between(C.bad.wait);aim(e,x,y);}
+    const e=pool.pop()||{},a=angle(g);
+    e.g=g;e.bad=g.bad;e.rec=record(g);e.state='SPAWNING';e.t=0;e.alpha=1;e.vx=e.vy=0;e.tries=0;e.side=rnd()<.5?1:-1;aim(e,a,G.far);
+    if(g.bad){e.v=between(C.bad.speed);e.wait=between(C.bad.wait);}
     else{
-      e.v=between(C.good.speed);e.wait=between(C.good.wait);e.dwell=between(C.good.dwell);
-      [e.dx,e.dy]=place(g);const bend=(rnd()-.5)*.3;route(e,x,y,(x+e.dx)/2-(e.dy-y)*bend,(y+e.dy)/2+(e.dx-x)*bend,e.dx,e.dy);e.ax=x;e.ay=y;
+      e.v=between(C.good.speed);e.wait=between(C.good.wait);e.dwell=between(C.good.dwell);[e.dx,e.dy]=place(g);e.long=Math.hypot(e.dx-e.x,e.dy-e.y)/e.v*1.6+3;
       e.wx=between(C.drift.size);e.wy=between(C.drift.size);e.fx=2*Math.PI/between(C.drift.period);e.fy=2*Math.PI/between(C.drift.period);e.px=rnd()*6.3;e.py=rnd()*6.3;
     }
-    e.x=x;e.y=y;live.push(e);g.n++;return e;
+    live.push(e);g.n++;return e;
   }
-  // Leave on the other side, around the website instead of across it
-  function depart(e){
-    const x=e.ax=e.x-e.ox,y=e.ay=e.y-e.oy,out=e.from+Math.PI+bell()*.5,[ex,ey]=edge(out),c=Math.cos(out),s=Math.sin(out),side=(x-G.cx)*-s+(y-G.cy)*c>=0?1:-1;
-    for(let k=0;k<7;k++){
-      const w=side*k*34;route(e,x,y,(x+ex)/2-s*w,(y+ey)/2+c*w,ex,ey);let clear=true;
-      for(let i=1;i<=N;i++)if(onSite(e.path[i*3],e.path[i*3+1],radius()*.6)){clear=false;break;}
-      if(clear)break;
-    }
-    e.state='DEPARTING';e.t=0;
+  // Leave on the other side
+  function depart(e){e.out=e.from+Math.PI+bell()*.5;e.side=rnd()<.5?1:-1;e.state='DEPARTING';e.t=0;}
+  // Is the way of a new figure free? A bad bot flies straight, so it waits for a gap; the others only need room to start
+  function free(e){
+    const m=radius()*2.5+4;
+    for(const o of live){if(o===e||o.state==='SPAWNING'||o.state==='DWELLING'||o.state==='REMOVED')continue;
+      if(!e.bad){if(Math.hypot(o.x-e.x,o.y-e.y)<m)return false;continue;}
+      if(o.bad&&o.state!=='APPROACHING'){if(Math.hypot(o.hx-e.x-e.ux*e.len,o.hy-e.y-e.uy*e.len)<m+30)return false;continue;}
+      for(const t of o.bad?[0]:[0,.5,1,1.5]){const x=o.x+o.vx*t-e.x,y=o.y+o.vy*t-e.y,f=x*e.ux+y*e.uy;if(f>-m&&f<e.len+m&&Math.abs(x*e.uy-y*e.ux)<m+(o.bad?14:4))return false;}}
+    return true;
   }
   function move(e,dt){
     e.t+=dt;
-    if(e.state==='SPAWNING'){if(e.t<e.wait)return;e.t-=e.wait;e.state='APPROACHING';}
+    if(e.state==='SPAWNING'){
+      if(e.t<e.wait)return;
+      if(!free(e)){e.wait=e.t+.1;if(e.bad&&++e.tries%3===0)aim(e,angle(e.g),G.far);return;}
+      e.t=0;e.state='APPROACHING';
+    }
     if(e.bad){
       if(e.state==='APPROACHING'){
-        const s=Math.min(e.len,e.v*e.t);e.x=e.ax+e.ux*s;e.y=e.ay+e.uy*s;
+        const s=Math.min(e.len,e.v*e.t);e.x=e.ax+e.ux*s;e.y=e.ay+e.uy*s;e.vx=e.ux*e.v;e.vy=e.uy*e.v;
         // The frame of the impact shows the figure exactly at the perimeter; the rebound starts from there
-        if(s>=e.len){e.state='IMPACT';e.t=0;e.hx=e.x;e.hy=e.y;arcs.push({a:e.hit,t:0});}
+        if(s>=e.len){e.state='IMPACT';e.t=0;e.hx=e.x;e.hy=e.y;e.vx=e.vy=0;arcs.push({a:e.from,t:0});}
         return;
       }
       const T=C.bad.rebound,u=Math.min(1,e.t/T),back=e.v*T/2*(1-(1-u)*(1-u));
       e.state=u>=1?'REMOVED':u>=.5?'FADING':'REBOUNDING';e.x=e.hx-e.ux*back;e.y=e.hy-e.uy*back;e.alpha=1-u;return;
     }
-    if(e.state==='APPROACHING'){
-      const D=Math.min(e.len*.7,C.good.brake),t1=(e.len-D)/e.v,u=(e.t-t1)*e.v/(2*D);
-      follow(e,u<=0?e.v*e.t:e.len-D*(1-Math.min(1,u))**2);if(u>=1){e.state='DWELLING';e.t=0;}
-    }else if(e.state==='DWELLING'){
-      const k=Math.min(1,e.t/3),w=k*k*(3-2*k);e.ax=e.dx+w*e.wx*Math.sin(e.fx*e.t+e.px);e.ay=e.dy+w*e.wy*Math.sin(e.fy*e.t+e.py);
-      if(e.t>=e.dwell){depart(e);return;}
-    }else if(e.state==='DEPARTING'){
-      const D=Math.min(e.len*.5,C.good.brake),T=2*D/e.v,s=e.t<T?D*(e.t/T)**2:D+e.v*(e.t-T);follow(e,s);if(s>=e.len)e.state='REMOVED';
-    }
-    e.x=e.ax+e.ox;e.y=e.ay+e.oy;
+    if(e.state==='DWELLING'){if(e.t>=e.dwell)depart(e);return;}
+    if(e.state==='DEPARTING'){if(Math.hypot(e.x,e.y)>=G.far)e.state='REMOVED';return;}
+    // At its place; when that stays out of reach in a crowd, the place where it is will do
+    if(Math.hypot(e.dx-e.x,e.dy-e.y)<5||e.t>e.long&&inside(e.x,e.y,radius())){e.dx=e.x;e.dy=e.y;e.state='DWELLING';e.t=0;}
   }
-  // Separation, cohesion and the borders of the inner perimeter act on an offset from the route, so they never block a figure
-  function flock(dt){
-    const F=C.flock,r=radius(),sep=2*r*C.figure.gap+2,nc=Math.ceil(G.W/sep)+2,nr=Math.ceil(G.H/sep)+2;
-    if(nc!==cols||nr!==rows){cols=nc;rows=nr;heads=new Int32Array(nc*nr);}heads.fill(-1);
+  // Visitors and good bots steer themselves. Who walks looks ahead and winds around the others and around the website; who stays
+  // floats around its place, keeps its distance and steps aside for a passer-by. Last, whoever would still touch is moved apart
+  function crowd(dt){
+    const F=C.crowd,r=radius(),m=2*r,sep=m*space+2,most=Math.max(sep,m*2.1),half=G.far+most*3,n=Math.ceil(2*half/most)+1;
+    if(n!==cols){cols=n;heads=new Int32Array(n*n);}heads.fill(-1);const at=v=>Math.max(2,Math.min(n-3,Math.floor((v+half)/most)));
     for(const g of groups.values())g.sx=g.sy=g.sn=0;
-    for(let i=0;i<live.length;i++){const e=live[i];e.cell=-1;if(e.bad||e.state==='SPAWNING'||e.state==='REMOVED')continue;
+    for(let i=0;i<live.length;i++){const e=live[i];if(e.state==='SPAWNING'||e.state==='REMOVED'){e.cell=-1;continue;}
       if(e.state==='DWELLING'){e.g.sx+=e.x;e.g.sy+=e.y;e.g.sn++;}
-      const c=Math.floor(e.x/sep)+1,q=Math.floor(e.y/sep)+1;if(c<0||q<0||c>=cols||q>=rows)continue;e.cell=q*cols+c;e.next=heads[e.cell];heads[e.cell]=i;}
-    for(let i=0;i<live.length;i++){const e=live[i];if(e.cell<0)continue;
-      let fx=-F.spring*e.ox,fy=-F.spring*e.oy;const c=e.cell%cols,q=(e.cell-c)/cols;
-      if(e.state==='DWELLING'){
-        for(let y=Math.max(0,q-1);y<=Math.min(rows-1,q+1);y++)for(let x=Math.max(0,c-1);x<=Math.min(cols-1,c+1);x++)for(let j=heads[y*cols+x];j>=0;j=live[j].next){
-          if(j===i||live[j].state!=='DWELLING')continue;const o=live[j];let dx=e.x-o.x,dy=e.y-o.y,d=Math.hypot(dx,dy);if(d>=sep)continue;
-          if(d<.01){dx=i<j?1:-1;dy=0;d=1;}const f=F.separation*(1-d/sep);fx+=dx/d*f;fy+=dy/d*f;}
-        const g=e.g;if(g.sn>1){const dx=g.sx/g.sn-e.x,dy=g.sy/g.sn-e.y,d=Math.hypot(dx,dy);if(d>sep){fx+=dx/d*F.cohesion;fy+=dy/d*F.cohesion;}}
-        const dx=e.x-G.cx,dy=e.y-G.cy,d=Math.hypot(dx,dy)||1;
-        if(!inInner(e.x,e.y,r+2)){fx-=dx/d*F.edge;fy-=dy/d*F.edge;}else if(onSite(e.x,e.y,r+2)){fx+=dx/d*F.edge;fy+=dy/d*F.edge;}
+      e.cell=at(e.y)*n+at(e.x);e.next=heads[e.cell];heads[e.cell]=i;}
+    for(let i=0;i<live.length;i++){const e=live[i];if(e.cell<0||e.bad)continue;
+      const walk=e.state!=='DWELLING',out=e.state==='DEPARTING',w0=walk?2:1,look=F.look,rush=walk?Math.max(.35,1-Math.max(0,e.t-4)*.12):1,reach=walk?(look+m)**2:most*most;let fx=0,fy=0,ux=0,uy=0,v=0,pushed=false;
+      if(walk){
+        ux=(out?G.far*1.2*Math.cos(e.out):e.dx)-e.x;uy=(out?G.far*1.2*Math.sin(e.out):e.dy)-e.y;const d=Math.hypot(ux,uy)||1;ux/=d;uy/=d;
+        v=e.v*(out?Math.min(1,.25+e.t*.8):Math.min(1,(d*1.7+7)/e.v));
+        if(d>50){const w=F.sway*Math.sin(e.fx*F.wave*e.t+e.px),k=Math.cos(w),z=Math.sin(w);[ux,uy]=[ux*k-uy*z,ux*z+uy*k];}
+        // The website is one more figure to walk around
+        const f=-e.x*ux-e.y*uy,l=uy*e.x-ux*e.y,b=G.site+r+4;
+        if(f>-10&&f<look+b&&Math.abs(l)<b&&d>f){const w=2.4*(1-Math.abs(l)/b*.5)*(1-Math.max(0,f-b)/look),z=(Math.abs(l)<3?e.side:l>0?-1:1)*w;fx-=uy*z;fy+=ux*z;}
+      }else{const k=Math.min(1,e.t/3),w=k*k*(3-2*k);fx=(e.dx+w*e.wx*Math.sin(e.fx*e.t+e.px)-e.x)*F.spring;fy=(e.dy+w*e.wy*Math.sin(e.fy*e.t+e.py)-e.y)*F.spring;}
+      for(let row=-w0;row<=w0;row++)for(let col=-w0;col<=w0;col++)for(let j=heads[e.cell+row*n+col]??-1;j>=0;j=live[j].next){
+        if(j===i)continue;const o=live[j];let dx=o.x-e.x,dy=o.y-e.y,d=dx*dx+dy*dy;if(d>reach)continue;d=Math.sqrt(d);if(d<.01){dx=i<j?1:-1;dy=0;d=1;}
+        if(walk){
+          // Where the other one is in a moment, seen from here
+          const px=dx+(o.vx-e.vx)*F.foresee,py=dy+(o.vy-e.vy)*F.foresee,f=dx*ux+dy*uy,l=(ux*dy-uy*dx)*.6+(ux*py-uy*px)*.4,room=m*1.3+4;
+          if(f>-m*.4&&f<look&&Math.abs(l)<room){const w=2.2*(1-Math.abs(l)/room*.6)*(1-Math.max(0,f-m)/look)*rush,z=(Math.abs(l)<1.5?e.side:l>0?-1:1)*w;fx-=uy*z;fy+=ux*z;}
+          if(d<m*1.35){const w=(1.35-d/m)*5*rush;fx-=dx/d*w;fy-=dy/d*w;}
+        }else if(!o.bad){
+          if(d<sep){const w=F.separation*(1-d/sep);fx-=dx/d*w;fy-=dy/d*w;}
+          if(o.state!=='DWELLING'&&d<m*2.1){const a=Math.hypot(o.vx,o.vy)||1,near=-(dx*o.vx+dy*o.vy)/a,l=(o.vy*dx-o.vx*dy)/a;
+            if(near>-m*.3){const z=(Math.abs(l)<1?(i<j?1:-1):l>0?-1:1)*F.aside*(2.1-d/m)*Math.min(2.5,1+Math.max(0,o.t-3)*.25);fx+=z*o.vy/a;fy-=z*o.vx/a;pushed=true;}}
+        }
       }
-      const k=Math.exp(-F.damping*dt);e.vx=(e.vx+fx*dt)*k;e.vy=(e.vy+fy*dt)*k;const v=Math.hypot(e.vx,e.vy);if(v>F.maxSpeed){e.vx*=F.maxSpeed/v;e.vy*=F.maxSpeed/v;}
-      e.ox+=e.vx*dt;e.oy+=e.vy*dt;e.x+=e.vx*dt;e.y+=e.vy*dt;
+      let tx,ty;
+      if(walk){tx=ux+fx;ty=uy+fy;const w=v/Math.max(1e-6,Math.hypot(tx,ty));tx*=w;ty*=w;}
+      else{
+        const g=e.g;if(g.sn>1){const dx=g.sx/g.sn-e.x,dy=g.sy/g.sn-e.y,d=Math.hypot(dx,dy);if(d>most){fx+=dx/d*F.cohesion;fy+=dy/d*F.cohesion;}}
+        const d=Math.hypot(e.x,e.y)||1,w=d>G.ri-r-2?-1:d<G.site+path()+r?1:0;fx+=e.x/d*F.edge*w;fy+=e.y/d*F.edge*w;
+        const a=Math.hypot(fx,fy),top=pushed?F.hurry:F.maxSpeed,z=a>top?top/a:1;tx=fx*z;ty=fy*z;
+      }
+      const k=1-Math.exp(-dt*(walk?F.turn:F.calm));e.nx=e.vx+(tx-e.vx)*k;e.ny=e.vy+(ty-e.vy)*k;
+    }
+    for(const e of live)if(e.cell>=0&&!e.bad){e.vx=e.nx;e.vy=e.ny;e.x+=e.vx*dt;e.y+=e.vy*dt;}
+    const t=m*F.touch,b=G.site+r;
+    for(let turn=0;turn<3;turn++)for(let i=0;i<live.length;i++){const e=live[i];if(e.cell<0||e.bad)continue;
+      for(let row=-1;row<=1;row++)for(let col=-1;col<=1;col++)for(let j=heads[e.cell+row*n+col]??-1;j>=0;j=live[j].next){
+        const o=live[j];if(j===i||!o.bad&&j<i)continue;let dx=o.x-e.x,dy=o.y-e.y,d=dx*dx+dy*dy;if(d>=t*t)continue;d=Math.sqrt(d);if(d<.01){dx=1;dy=0;d=1;}
+        const p=Math.min(t-d,F.shove*dt)/d*(o.bad?1:.5);e.x-=dx*p;e.y-=dy*p;if(!o.bad){o.x+=dx*p;o.y+=dy*p;}
+      }
+      const d=Math.hypot(e.x,e.y)||1;if(d<b){const p=Math.min(b-d,F.shove*dt)/d;e.x+=e.x*p;e.y+=e.y*p;}
     }
   }
   // New figures come one by one at random intervals; a kind with too many lets the ones that stayed longest go first
@@ -180,12 +190,8 @@ function orbEngine(rnd=Math.random){
   return {live,arcs,groups,get scale(){return scale;},get G(){return G;},
     // Another size: everything keeps its place in proportion to the perimeters
     setGeometry(g){
-      const old=G;G=g;if(!old||old.W===g.W&&old.H===g.H)return;const kx=g.rx/old.rx,ky=g.ry/old.ry,X=x=>g.cx+(x-old.cx)*kx,Y=y=>g.cy+(y-old.cy)*ky;
-      for(const e of live){
-        e.x=X(e.x);e.y=Y(e.y);
-        if(!e.bad){e.ax=X(e.ax);e.ay=Y(e.ay);e.dx=X(e.dx);e.dy=Y(e.dy);e.ox*=kx;e.oy*=ky;for(let i=0;i<=N;i++){e.path[i*3]=X(e.path[i*3]);e.path[i*3+1]=Y(e.path[i*3+1]);}}
-        else if(e.state==='SPAWNING')aim(e,e.x,e.y);else if(e.state==='APPROACHING'){aim(e,e.x,e.y);e.t=0;}else{e.hx=X(e.hx);e.hy=Y(e.hy);}
-      }
+      const k=G?g.R/G.R:1,same=G&&G.W===g.W&&G.H===g.H;G=g;if(same)return;
+      for(const e of live){e.x*=k;e.y*=k;if(!e.bad){e.dx*=k;e.dy*=k;}else if(e.state==='SPAWNING'||e.state==='APPROACHING'){aim(e,e.from,Math.hypot(e.x,e.y));if(e.state==='APPROACHING')e.t=0;}else{e.hx*=k;e.hy*=k;}}
     },
     // list: [{key, bad, dir (degrees), target, ips: [[ip, requests, blocked]]}]. Figures on their way are never cleared
     setTargets(list){
@@ -200,31 +206,52 @@ function orbEngine(rnd=Math.random){
       wanted=good;
     },
     step(dt){
-      if(!G||!(dt>0))return;clock+=dt;scale+=(wantScale()-scale)*Math.min(1,dt*1.5);
-      populate(dt);for(const e of live)move(e,dt);flock(dt);
+      if(!G||!(dt>0))return;clock+=dt;scale+=(crowded()-scale)*Math.min(1,dt*1.5);
+      populate(dt);for(const e of live)move(e,dt);crowd(dt);
       for(let i=live.length-1;i>=0;i--)if(live[i].state==='REMOVED')drop(i);
       for(let i=arcs.length-1;i>=0;i--)if((arcs[i].t+=dt)>=C.arc.seconds)arcs.splice(i,1);
     },
     // Reduced motion: everyone at their place, bad bots against the outer perimeter, nothing moves
     settle(){
-      if(!G)return;for(let i=live.length-1;i>=0;i--)drop(i);arcs.length=0;scale=wantScale();
-      for(const g of groups.values())while(g.n<g.target){const e=spawn(g);if(e.bad){e.x=e.ax+e.ux*e.len;e.y=e.ay+e.uy*e.len;e.state='IMPACT';e.hx=e.x;e.hy=e.y;}else{e.x=e.ax=e.dx;e.y=e.ay=e.dy;e.state='DWELLING';}}
+      if(!G)return;for(let i=live.length-1;i>=0;i--)drop(i);arcs.length=0;scale=crowded();
+      for(const g of groups.values())while(g.n<g.target){const e=spawn(g);if(e.bad){e.x=e.ax+e.ux*e.len;e.y=e.ay+e.uy*e.len;e.state='IMPACT';e.hx=e.x;e.hy=e.y;}else{e.x=e.dx;e.y=e.dy;e.state='DWELLING';}}
     },
-    // The figure at a point of the picture
-    at(x,y){let best=null,d=(radius()+3)**2;for(const e of live){const q=(e.x-x)**2+(e.y-y)**2;if(e.state!=='SPAWNING'&&q<d){d=q;best=e;}}return best;}
+    // How much of a figure is visible: it appears and disappears in the distance
+    shown:e=>e.state==='SPAWNING'?0:e.alpha*Math.max(0,Math.min(1,(G.far-Math.hypot(e.x,e.y))/(G.R*.3))),
+    // The figure at a point of the picture, the scene turned by angle a: the one in front
+    at(x,y,a=0){const c=Math.cos(a),s=Math.sin(a);let best=null,top=0;for(const e of live){if(e.state==='SPAWNING')continue;const [px,py,z]=orbProject(G,e.x,e.y,c,s),r=radius()*z;if(z>top&&Math.hypot(px-x,py-r*C.figure.lift-y)<r+3){top=z;best=e;}}return best;}
   };
 }
 // The picture: one element that lives as long as the page and moves into the card after every redraw of the overview
 function orbStage(){
   const C=CONFIG,Z=C.zoom,E=orbEngine(),el=document.createElement('div'),still=window.matchMedia('(prefers-reduced-motion:reduce)');
   el.className='bo-stage';el.tabIndex=0;el.setAttribute('role','group');
-  el.innerHTML='<canvas></canvas><svg class="bo-svg" role="img"><g></g></svg><div class="bo-hint"></div>';
-  const cv=el.children[0],svg=el.children[1],world=svg.firstElementChild,hint=el.children[2],ctx=cv.getContext('2d'),view={k:1,x:0,y:0},goal={k:1,x:0,y:0},ptr=new Map(),sprites=new Map();
-  let raf=0,last=0,seen=true,measure=false,dpr=1,site=['',0],hover='',drag=null,moved=0,mouse=null,ticks=0,settled='',shownSite='';
-  const S={el,engine:E,view,active:false,get busy(){return ptr.size>0;}};
+  el.innerHTML='<canvas></canvas><svg class="bo-svg" role="img"><g></g></svg><svg class="bo-face" aria-hidden="true"></svg><div class="bo-hint"></div>';
+  const cv=el.children[0],svg=el.children[1],world=svg.firstElementChild,face=el.children[2],hint=el.children[3],ctx=cv.getContext('2d'),view={k:1,x:0,y:0},goal={k:1,x:0,y:0},ptr=new Map(),sprites=new Map();
+  let raf=0,last=0,seen=true,measure=false,dpr=1,site=['',0],hover='',drag=null,moved=0,mouse=null,ticks=0,settled='',shownSite='';const order=[];
+  let angle=0,spin=null,trail=[],sides=['',''],stood='',side=-1;
+  // The monitor: its body (the outline of a slab) in the picture, its front or back as an element in true perspective, sharp when zoomed
+  function stand(){
+    const G=E.G,M=C.monitor,key=[angle.toFixed(4),view.k.toFixed(4),view.x.toFixed(1),view.y.toFixed(1)].join();if(key===stood)return;const fresh=!stood;stood=key;
+    const c=Math.cos(angle),s=Math.sin(angle),t=M.angle*Math.PI/180,ct=Math.cos(t),st=Math.sin(t),f=v=>v.toFixed(2);
+    // A point of the plane (u to the right, w up along it, d behind it) on the screen
+    const at=(u,w,d)=>orbProject(G,u,-w*ct-d*st,c,s,w*st-d*ct),back=at(0,M.low,0),q=[at(-1,M.low,0),at(1,M.low,0),at(0,M.high,0)],turned=(q[1][0]-q[0][0])*(q[2][1]-q[0][1])-(q[1][1]-q[0][1])*(q[2][0]-q[0][0])>0?1:0;
+    // The outline around the eight corners
+    const e=1.2,p=[];for(const d of [0,M.thick])for(const u of [e-M.w/2,M.w/2-e])for(const w of [M.low+e,M.high-e])p.push(at(u,w,d));p.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+    const half=l=>{const o=[];for(const a of l){while(o.length>1){const [m,n]=o.slice(-2);if((n[0]-m[0])*(a[1]-m[1])-(n[1]-m[1])*(a[0]-m[0])<=0)o.pop();else break;}o.push(a);}o.pop();return o;},hull=[...half(p),...half([...p].reverse())];
+    world.innerHTML='<ellipse cx="'+f(back[0])+'" cy="'+f(G.cy)+'" rx="'+f(6+M.w*.45*Math.abs(c))+'" ry="'+f((6+M.w*.45*Math.abs(s))*G.k/G.D)+'" fill="'+C.shadow+'" opacity=".1"/><path d="M'+hull.map(a=>f(a[0])+' '+f(a[1])).join('L')+'Z" fill="#06203a" stroke="#06203a" stroke-width="2" stroke-linejoin="round"/>';
+    // The side that is seen: the plane at its depth, as a 3D matrix of this element. Drawn four times as large, so it stays sharp
+    const N=4,FW=240,FH=62,m=turned?-1:1,d=turned?M.thick:0;
+    if(fresh||side!==turned){side=turned;face.setAttribute('viewBox',-FW/2+' '+-FH+' '+FW+' '+FH);face.style.width=FW*N+'px';face.style.height=FH*N+'px';face.innerHTML=sides[turned];}
+    // Linear in [p, q, 1], the pixels of the element: u = m(p/N − FW/2), w = FH − q/N
+    const u=[m/N,0,-m*FW/2],w=[0,-1/N,FH],Y=w.map((v,i)=>-v*ct-(i===2?d*st:0)),h=w.map((v,i)=>v*st-(i===2?d*ct:0)),den=[0,1,2].map(i=>(i===2?1:0)-(u[i]*s+Y[i]*c)/G.D);
+    const X=[0,1,2].map(i=>view.k*(G.cx*den[i]+u[i]*c-Y[i]*s)+view.x*den[i]),V=[0,1,2].map(i=>view.k*(G.sky*den[i]+(i===2?G.k:0)-h[i])+view.y*den[i]);
+    face.style.transform='matrix3d('+[X[0],V[0],0,den[0],X[1],V[1],0,den[1],0,0,1,0,X[2],V[2],0,den[2]].map(v=>+v.toFixed(9)).join()+')';
+  }
+  const S={el,engine:E,view,get angle(){return angle;},active:false,get busy(){return ptr.size>0;}};
   // A figure as a bitmap, drawn once by drawFigure per colour and size; until a sharper one is ready the previous one is used
   function sprite(e){
-    const k=e.g.k,info=KINDS[k],off=!!e.rec?.off,key=k+(off?'!':''),need=E.scale*dpr*view.k,q=[1,1.5,2,3,4,6,8,12].find(v=>v>=need)||12;let s=sprites.get(key);
+    const k=e.g.k,info=KINDS[k],off=!!e.rec?.off,key=k+(off?'!':''),need=E.scale*E.G.front*dpr*view.k,q=[1,1.5,2,3,4,6,8,12].find(v=>v>=need)||12;let s=sprites.get(key);
     if(!s)sprites.set(key,s={img:null,q:0});
     if(s.q!==q){s.q=q;const im=new Image(),px=Math.round(24*q);
       im.onload=()=>{if(s.q!==q)return;const c=document.createElement('canvas');c.width=c.height=px;c.getContext('2d').drawImage(im,0,0,px,px);s.img=c;kick();};
@@ -235,15 +262,23 @@ function orbStage(){
   function draw(){
     const G=E.G;if(!G)return;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);
     ctx.setTransform(dpr*view.k,0,0,dpr*view.k,dpr*view.x,dpr*view.y);
-    const ring=(rx,ry,col,w)=>{ctx.beginPath();ctx.ellipse(G.cx,G.cy,rx,ry,0,0,2*Math.PI);ctx.strokeStyle=col;ctx.lineWidth=w;ctx.stroke();};
-    ring(G.ix,G.iy,C.ring,1);ring(G.rx,G.ry,C.shield,1.6);
+    // The floor of the disk and its two lines, painted on the ground: thinner at the back
+    const oval=share=>{const o=G.ring(share);ctx.moveTo(G.cx+o.rx,o.y);ctx.ellipse(G.cx,o.y,o.rx,o.ry,0,0,2*Math.PI);},line=(share,w,col)=>{const h=w/2/G.rx;ctx.beginPath();oval(share+h);oval(share-h);ctx.fillStyle=col;ctx.fill('evenodd');};
+    const floor=ctx.createLinearGradient(0,G.oy-G.ry,0,G.oy+G.ry);floor.addColorStop(0,C.floor[0]);floor.addColorStop(1,C.floor[1]);ctx.beginPath();oval(1);ctx.fillStyle=floor;ctx.fill();
+    line(C.inner,1.3,C.ring);line(1,2.2,C.shield);
     // Impact: the part of the perimeter around the point of contact, equally long everywhere on the ellipse
     ctx.lineCap='round';ctx.strokeStyle=C.arc.color;
-    for(const a of E.arcs){const p=1-a.t/C.arc.seconds,h=C.arc.length/2/Math.hypot(G.rx*Math.sin(a.a),G.ry*Math.cos(a.a));
-      for(const [l,w,o] of [[1,.45,.35],[.72,.75,.5],[.42,1,1]]){ctx.globalAlpha=p*p*o;ctx.lineWidth=C.arc.width*w;ctx.beginPath();ctx.ellipse(G.cx,G.cy,G.rx,G.ry,0,a.a-h*l,a.a+h*l);ctx.stroke();}}
-    const z=24*E.scale,oy=z*14/24-1;
-    for(const e of E.live){if(e.state==='SPAWNING')continue;const im=sprite(e);if(!im)continue;ctx.globalAlpha=e.alpha*(hover&&hover!==e.g.k?.18:1);ctx.drawImage(im,e.x-z/2,e.y-oy,z,z);}
-    ctx.globalAlpha=1;
+    const c=Math.cos(angle),s=Math.sin(angle);
+    for(const a of E.arcs){const p=1-a.t/C.arc.seconds,h=C.arc.length/2/G.R,z=orbProject(G,G.R*Math.cos(a.a),G.R*Math.sin(a.a),c,s)[2];
+      for(const [l,w,o] of [[1,.45,.35],[.72,.75,.5],[.42,1,1]]){ctx.globalAlpha=p*p*o;ctx.lineWidth=C.arc.width*w*z;ctx.beginPath();
+        for(let i=-6;i<=6;i++){const b=a.a+h*l*i/6,q=orbProject(G,G.R*Math.cos(b),G.R*Math.sin(b),c,s);ctx.lineTo(q[0],q[1]);}ctx.stroke();}}
+    // From back to front, each with a shadow on the floor
+    order.length=0;for(const e of E.live){const o=E.shown(e);if(o<=0)continue;const q=orbProject(G,e.x,e.y,c,s),z=24*E.scale*q[2];if(q[0]<-z||q[0]>G.W+z||q[1]<-z||q[1]>G.H+z*2)continue;e.sx=q[0];e.sy=q[1];e.z=z;e.o=o;order.push(e);}
+    order.sort((a,b)=>a.sy-b.sy);ctx.fillStyle=C.shadow;
+    for(const e of order){const im=sprite(e);if(!im)continue;const z=e.z,o=e.o*(hover&&hover!==e.g.k?.18:1);
+      ctx.globalAlpha=o*.13;ctx.beginPath();ctx.ellipse(e.sx,e.sy,z*.34,z*.34*G.ry/G.rx,0,0,2*Math.PI);ctx.fill();
+      ctx.globalAlpha=o;ctx.drawImage(im,e.sx-z/2,e.sy-z*.93,z,z);}
+    ctx.globalAlpha=1;stand();
   }
   function kick(){if(!raf&&el.isConnected&&seen&&!document.hidden){last=0;raf=requestAnimationFrame(frame);}}
   function frame(now){
@@ -252,6 +287,7 @@ function orbStage(){
     // A long pause (a hidden tab) does not count: the simulation goes on where it was
     const dt=last?Math.min(.05,(now-last)/1000):1/60,f=1-Math.exp(-dt*Z.ease);last=now;let turning=false;
     if(Math.abs(goal.k-view.k)+Math.abs(goal.x-view.x)/99+Math.abs(goal.y-view.y)/99>.001){for(const q of ['k','x','y'])view[q]+=(goal[q]-view[q])*f;turning=true;}else Object.assign(view,goal);
+    if(spin){spin.t+=dt;const u=Math.min(1,spin.t/spin.T);angle=spin.a+spin.d*(1-(1-u)*(1-u));turning=true;if(u>=1){spin=null;angle%=2*Math.PI;}}
     const t='translate('+view.x.toFixed(2)+' '+view.y.toFixed(2)+') scale('+view.k.toFixed(4)+')';if(world.getAttribute('transform')!==t)world.setAttribute('transform',t);
     if(!still.matches){settled='';E.step(dt);}else{const sig=JSON.stringify([E.G.W,[...E.groups.values()].map(g=>[g.key,g.target])]);if(sig!==settled){settled=sig;E.settle();}}
     if(mouse&&++ticks%12===0)under();
@@ -261,7 +297,7 @@ function orbStage(){
     measure=false;const W=Math.round(el.clientWidth);if(!W)return;const d=Math.min(2,window.devicePixelRatio||1);
     if(E.G?.W!==W){E.setGeometry(orbGeometry(W));Object.assign(goal,{k:1,x:0,y:0});Object.assign(view,goal);el.style.height=E.G.H+'px';svg.setAttribute('viewBox','0 0 '+W+' '+E.G.H);shownSite='';if(S.apply)S.apply();}
     const w=Math.round(W*d),h=Math.round(E.G.H*d);if(cv.width!==w||cv.height!==h){dpr=d;cv.width=w;cv.height=h;draw();}
-    const key=E.G.W+'|'+site.join('|');if(key!==shownSite){shownSite=key;world.innerHTML=orbitSite(E.G,site[0],site[1]);}
+    const key=E.G.W+'|'+site.join('|');if(key!==shownSite){shownSite=key;sides=orbitSite(E.G,site[0],site[1]);stood='';}
     kick();
   }
   // Zoom and pan. The picture never shows anything outside the unzoomed view, so figures always start out of sight
@@ -269,34 +305,42 @@ function orbStage(){
   const zoomAt=(x,y,f)=>{const k=Math.max(1,Math.min(Z.max,goal.k*f)),r=k/goal.k;goal.x=x-(x-goal.x)*r;goal.y=y-(y-goal.y)*r;goal.k=k;clamp();kick();};
   const pan=(x,y)=>{goal.x+=x;goal.y+=y;clamp();Object.assign(view,{x:goal.x,y:goal.y});kick();};
   const reset=()=>{goal.k=1;goal.x=goal.y=0;kick();};
-  function label(){hint.textContent=i18n.text(S.active?'Scroll to zoom, drag to move, double-click to reset, Esc to stop':'Click to zoom and move');}
+  // Turn the scene around the website; after a release it goes on at the speed of the pointer and slows down to nothing
+  const rate=()=>1/(E.G.rx*view.k),turnBy=(d,T)=>{spin={a:angle,d,T,t:0};kick();};
+  function twist(dx){const now=performance.now();spin=null;angle-=dx*rate();trail.push([now,dx]);while(trail.length&&now-trail[0][0]>100)trail.shift();kick();}
+  function letGo(){
+    const now=performance.now(),q=trail.filter(p=>now-p[0]<100);trail=[];if(still.matches||q.length<2)return;
+    const v=Math.max(-C.turn.max,Math.min(C.turn.max,-q.slice(1).reduce((a,p)=>a+p[1],0)*rate()*1000/Math.max(16,q[q.length-1][0]-q[0][0])));if(Math.abs(v)>.05)turnBy(v*C.turn.stop/2,C.turn.stop);
+  }
+  function label(){hint.textContent=i18n.text(S.active?'Scroll to zoom, drag to turn, double-click to reset, Esc to stop':'Drag to turn, click to zoom');}
   function activate(on){if(S.active===on)return;S.active=on;el.classList.toggle('on',on);label();if(!on)reset();}
   const point=e=>{const b=cv.getBoundingClientRect(),s=E.G.W/(b.width||1);return [(e.clientX-b.left)*s,(e.clientY-b.top)*s];};
   // The figure below the pointer: its address as a tip, its card in the legend; also when it walks away from a still pointer
   function under(){
-    const h=mouse&&!ptr.size?E.at((mouse[0]-view.x)/view.k,(mouse[1]-view.y)/view.k):null;
+    const h=mouse&&!ptr.size?E.at((mouse[0]-view.x)/view.k,(mouse[1]-view.y)/view.k,angle):null;
     if(h)el.dataset.tip=orbitTip(h);else if(el.dataset.tip){delete el.dataset.tip;const t=document.getElementById('bo-tip');if(t)t.hidden=true;}
     orbitLight(h?h.g.k:'',true);
   }
   const gap=()=>{const [a,b]=[...ptr.values()];return [(a[0]+b[0])/2,(a[1]+b[1])/2,Math.hypot(a[0]-b[0],a[1]-b[1])||1];};
-  el.addEventListener('pointerdown',e=>{if(e.button!==0)return;if(!ptr.size)moved=0;ptr.set(e.pointerId,point(e));try{el.setPointerCapture(e.pointerId);}catch(err){}
+  el.addEventListener('pointerdown',e=>{if(e.button!==0)return;if(!ptr.size){moved=0;spin=null;trail=[];}ptr.set(e.pointerId,point(e));try{el.setPointerCapture(e.pointerId);}catch(err){}
     if(ptr.size===2){activate(true);moved=99;drag=gap();}});
   el.addEventListener('pointermove',e=>{
     const p=point(e),q=ptr.get(e.pointerId);
     if(!q){if(e.pointerType!=='touch'){mouse=p;under();}return;}
     ptr.set(e.pointerId,p);moved+=Math.hypot(p[0]-q[0],p[1]-q[1]);
     if(ptr.size===2){const n=gap();pan(n[0]-drag[0],n[1]-drag[1]);zoomAt(n[0],n[1],n[2]/drag[2]);Object.assign(view,goal);drag=n;}
-    else if(ptr.size===1&&S.active&&moved>Z.click){el.classList.add('drag');delete el.dataset.tip;pan(p[0]-q[0],p[1]-q[1]);}
+    else if(ptr.size===1&&moved>Z.click){if(!el.classList.contains('drag')){el.classList.add('drag');under();}twist(p[0]-q[0]);}
   });
-  const up=e=>{if(!ptr.delete(e.pointerId))return;if(!ptr.size){el.classList.remove('drag');if(e.type==='pointerup'&&moved<=Z.click)activate(true);}};
+  const up=e=>{if(!ptr.delete(e.pointerId))return;if(!ptr.size){el.classList.remove('drag');if(e.type==='pointerup'&&moved<=Z.click)activate(true);else letGo();}};
   for(const t of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(t,up);
   el.addEventListener('pointerleave',()=>{under(mouse=null);});
   el.addEventListener('wheel',e=>{if(!S.active)return;e.preventDefault();const [x,y]=point(e);zoomAt(x,y,Math.exp(-e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?300:1)*Z.wheel));},{passive:false});
-  el.addEventListener('dblclick',e=>{e.preventDefault();reset();});
+  const front=()=>{const a=angle%(2*Math.PI);angle=a;turnBy(-(Math.abs(a)>Math.PI?a-Math.sign(a)*2*Math.PI:a),still.matches?.01:.6);};
+  el.addEventListener('dblclick',e=>{e.preventDefault();reset();front();});
   el.addEventListener('keydown',e=>{
     if(!S.active){if(e.key==='Enter'||e.key===' '){e.preventDefault();activate(true);}return;}
-    const G=E.G,m={ArrowLeft:[40,0],ArrowRight:[-40,0],ArrowUp:[0,40],ArrowDown:[0,-40]}[e.key];
-    if(m)pan(m[0],m[1]);else if(e.key==='+'||e.key==='=')zoomAt(G.W/2,G.H/2,1.3);else if(e.key==='-')zoomAt(G.W/2,G.H/2,1/1.3);else if(e.key==='0')reset();else return;e.preventDefault();
+    const G=E.G,m={ArrowUp:[0,40],ArrowDown:[0,-40]}[e.key],t={ArrowLeft:1,ArrowRight:-1}[e.key];
+    if(t)turnBy(t*C.turn.key,still.matches?.01:.5);else if(m)pan(m[0],m[1]);else if(e.key==='+'||e.key==='=')zoomAt(G.W/2,G.H/2,1.3);else if(e.key==='-')zoomAt(G.W/2,G.H/2,1/1.3);else if(e.key==='0'){reset();front();}else return;e.preventDefault();
   });
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.active){e.stopPropagation();activate(false);}},true);
   document.addEventListener('pointerdown',e=>{if(S.active&&!el.contains(e.target))activate(false);},true);
@@ -322,11 +366,13 @@ function orbitTargets(G,groups){
   return {list,drawn:list.reduce((a,q)=>a+q.target,0)};
 }
 const orbShort=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
-// The website in the middle: a browser window with the number of connections, and its name
+// The website: a monitor on the centre of the disk that leans back a little, with the name below it. Both sides are drawn flat, in
+// the plane of the monitor (0,0 = the foot, y down); the stage puts them in perspective
 function orbitSite(G,dom,total){
-  const {cx,cy}=G,f=v=>v.toFixed(1);
-  return '<rect x="'+f(cx-32)+'" y="'+f(cy-27)+'" width="64" height="40" rx="5" fill="#0B2D4F"/><rect x="'+f(cx-28)+'" y="'+f(cy-19)+'" width="56" height="28" rx="2" fill="#dbe7f2"/><circle cx="'+f(cx-27)+'" cy="'+f(cy-23)+'" r="1.3" fill="#fff"/><circle cx="'+f(cx-22.5)+'" cy="'+f(cy-23)+'" r="1.3" fill="#fff"/>'
-    +'<text class="bo-c" x="'+f(cx)+'" y="'+f(cy+1)+'" text-anchor="middle">'+num(total)+'</text><text class="bo-d" x="'+f(cx)+'" y="'+f(cy+27)+'" text-anchor="middle">'+escapeHtml(orbShort(dom,Math.max(12,Math.floor(G.ix*1.3/6.4))))+'</text>';
+  const name='<text class="bo-d" x="0" y="-3" text-anchor="middle">'+escapeHtml(orbShort(dom,Math.max(12,Math.floor(G.ix*1.3/6.4))))+'</text>',{w,low,high}=CONFIG.monitor,h=high-low;
+  return ['<rect x="'+-w/2+'" y="'+-high+'" width="'+w+'" height="'+h+'" rx="4" fill="#0B2D4F"/><rect x="'+(4-w/2)+'" y="'+(8-high)+'" width="'+(w-8)+'" height="'+(h-12)+'" rx="2" fill="#dbe7f2"/><circle cx="'+(5-w/2)+'" cy="'+(4-high)+'" r="1.3" fill="#fff"/><circle cx="'+(9.5-w/2)+'" cy="'+(4-high)+'" r="1.3" fill="#fff"/>'
+    +'<text class="bo-c" x="0" y="'+(8-high+(h-12)/2+5.5)+'" text-anchor="middle">'+num(total)+'</text>'+name,
+    '<rect x="'+-w/2+'" y="'+-high+'" width="'+w+'" height="'+h+'" rx="4" fill="#0B2D4F"/><rect x="-13" y="'+(9-high)+'" width="26" height="'+(h-18)+'" rx="3" fill="#1b4468"/>'+[0,1,2].map(i=>'<path d="M-7 '+(14.5-high+i*5)+'H7" stroke="#0B2D4F" stroke-width="1.6" stroke-linecap="round"/>').join('')+name];
 }
 // A card per kind below the picture, so the way in stays free on every side
 function orbitLegend(groups,W){
@@ -368,7 +414,8 @@ const style=document.createElement('style');style.textContent=`
 .bo-box{position:relative;color:#0B2D4F;font-family:system-ui,sans-serif}.bo-box .bo-sub{margin:4px 0;color:#52606d;font-size:12.5px}.bo-box .bo-legend{overflow:visible}
 .bo-tip{position:absolute;z-index:5;pointer-events:none;background:#0B2D4F;color:#fff;font-size:12px;line-height:1.45;padding:7px 9px;border-radius:7px;box-shadow:0 4px 14px rgba(11,45,79,.25);max-width:260px}
 .bo-tip i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}.bo-tip b{font-variant-numeric:tabular-nums}
-.bo-stage{position:relative;height:360px;margin:6px 0 8px;overflow:hidden;border-radius:8px;cursor:zoom-in;touch-action:pan-y;user-select:none;-webkit-user-select:none}.bo-stage.on{cursor:grab;touch-action:none;box-shadow:inset 0 0 0 1.5px #007F79}.bo-stage.drag{cursor:grabbing}.bo-stage:focus{outline:0}.bo-stage:focus-visible{outline:2px solid #007F79;outline-offset:1px}
+.bo-stage{position:relative;height:360px;margin:6px 0 8px;overflow:hidden;border-radius:8px;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}.bo-stage.on{cursor:grab;touch-action:none;box-shadow:inset 0 0 0 1.5px #007F79}.bo-stage.drag{cursor:grabbing}.bo-stage:focus{outline:0}.bo-stage:focus-visible{outline:2px solid #007F79;outline-offset:1px}
+.bo-box .bo-stage svg.bo-face{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;overflow:visible;pointer-events:none}
 .bo-stage canvas,.bo-stage .bo-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .bo-hint{position:absolute;right:8px;bottom:6px;max-width:calc(100% - 16px);padding:2px 8px;border-radius:5px;background:rgba(255,255,255,.88);color:#52606d;font-size:11.5px;pointer-events:none}.bo-stage:not(.on) .bo-hint{opacity:0;transition:opacity .15s}.bo-stage:hover .bo-hint,.bo-stage:focus-visible .bo-hint{opacity:1}@media(hover:none){.bo-stage .bo-hint{opacity:1}}
 .bo-legend{display:block;width:100%;height:auto}
@@ -389,7 +436,7 @@ function paint(){
   if(!STATE.orb){STATE.orb=orbStage();tips(STATE.orb.el);}
   STATE.orb.set(data.site||'',total,groups,(data.site||'')+': '+groups.map(q=>i18n.text(KINDS[q.k][0])+' '+q.ips.length).join(', '));STATE.orb.mount(box.querySelector('.bo-slot'));
 }
-window.BotsOrbit={version:'0.5.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
+window.BotsOrbit={version:'0.6.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
   const first=!last;last={root,data};paint();
   if(first)new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(()=>{const w=last.root.querySelector('.bo-box')?.clientWidth;if(w&&w!==width)paint();},120);}).observe(root);
 }};

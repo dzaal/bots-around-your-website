@@ -1,3 +1,7 @@
+## 0.6.0 – 2026-12-24
+
+The simulation runs on the ground and knows nothing of the screen; the picture is a projection of it. Drag to turn.
+
 ## 0.5.0 – 2026-12-23
 
 A new engine on canvas: hundreds of figures that look ahead, keep their distance and walk around each other. Bad bots fly straight at the website and bounce off.
