@@ -1,3 +1,7 @@
+## 0.7.0 – 2026-12-24
+
+Drag up and down to look from the side or straight from above.
+
 ## 0.6.0 – 2026-12-24
 
 The simulation runs on the ground and knows nothing of the screen; the picture is a projection of it. Drag to turn.

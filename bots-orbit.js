@@ -1,4 +1,4 @@
-/* Bots around your website 0.6.0: 3D, a disk in perspective that turns with the mouse
+/* Bots around your website 0.7.0: 3D, tilt, and YOUR WEBSITE painted on the floor
    https://github.com/dzaal/bots-around-your-website · MIT License · Copyright (c) 2026 Dirk Zaal
    BotsOrbit.draw(element, data) draws it; call it again with new data and the figures come and go. */
 (function(){'use strict';
@@ -17,7 +17,8 @@ const CONFIG={
   outer:{maxRx:360,side:60,sideShare:.13,top:44}, // room outside the outer perimeter
   inner:.8,                                       // inner perimeter as a share of the outer one
   camera:{disk:30,distance:45},                   // a disk of 30 metres seen from 45 metres off its centre: figures at the front are twice as large as at the back
-  ring:'#c9d5e2',shield:'#8aa4d6',floor:['#f8fafd','#e9f0f9'],shadow:'#0b2d4f',
+  ring:'#d3dbe4',shadow:'#0b2d4f',
+  floor:{color:'#eceff3',at:.93,arc:200,gap:.13,most:.36,sharp:3}, // the words on the floor: baseline and largest size as a share of the inner perimeter, arc in degrees
   monitor:{w:64,low:17,high:57,thick:5,angle:70},  // the website: size, from low to high above its foot, degrees between the monitor and the ground
   figure:{radius:10,scale:.92,minScale:.5,gap:1.12,fill:.62,lift:.8}, // size of a figure; it shrinks to minScale in a crowd
   spread:.26,anywhere:.14,far:2.2,site:56,        // spread around the direction (radians), share of bad bots from anywhere, start at 2.2 × the outer radius, room of the website
@@ -28,7 +29,7 @@ const CONFIG={
   // Steering: how far a walker looks ahead, how much it winds by itself, how those who stay give way; touch 1 = the rims meet
   crowd:{space:1.9,look:80,sway:.32,wave:5,foresee:.25,turn:7,calm:4,separation:110,aside:34,cohesion:3,spring:.8,edge:60,maxSpeed:24,hurry:75,touch:1.06,shove:260},
   drift:{size:[3,8],period:[9,19]},
-  turn:{stop:1.2,max:7,key:.35},                  // a release lets the scene turn on and slow down to nothing (easeOutQuad) in stop seconds
+  turn:{stop:1.2,max:7,key:.35,low:.12,high:1.45,tilt:.006},// low, high: how far it tilts, radians; tilt: per pixel; a release lets the scene turn on and slow down to nothing (easeOutQuad) in stop seconds
   zoom:{max:6,wheel:.0016,ease:13,click:5}};
 // The perimeters are circles on the ground, seen in perspective. Ground: 0,0 is the website, y points to the viewer of the first
 // picture, 1 unit = 1 pixel at the centre. Such a circle is an ellipse on the screen whose centre lies below that of the disk
@@ -39,8 +40,17 @@ function orbGeometry(W){
   const far=1/(1-(q*C.inner)**2);
   return {W,H,cx:W/2,cy:sky+k,rx,ry,oy:H/2,ix:i.rx,iy:i.ry,icy:i.y,ring,R,D,ri,site:Math.min(C.site,ri*.42),far:R*C.far,sky,k,front:(H-sky)/k,crowd:far*far*(1+(q*C.inner)**2/4)};
 }
-// A point of the ground on the screen, the scene turned by an angle with cosine c and sine s, h above the ground: [x, y, size]
-function orbProject(G,x,y,c,s,h=0){const z=G.D/Math.max(G.D*.1,G.D-(x*s+y*c));return [G.cx+(x*c-y*s)*z,G.sky+(G.k-h)*z,z];}
+// How the scene is seen: turned by angle a around the website and tilted by t around the horizontal axis through it (0 = the first
+// picture, a quarter turn = straight from above). The disk stays in the middle and, seen from above, becomes small enough for the picture
+function orbEye(G,a=0,t=0){
+  const e={c:Math.cos(a),s:Math.sin(a),ct:Math.cos(t),st:Math.sin(t),fit:1,x:0,y:0},k=e.k=G.k*(1-Math.max(0,Math.sin(t))),at=y=>{const z=G.D/(G.D-y*e.ct);return G.sky+(k+y*e.st)*z;},top=at(-G.R),end=at(G.R);
+  e.fit=Math.min(1,(G.H-28)/(end-top));e.y=G.oy-e.fit*(top+end)/2;e.x=G.cx*(1-e.fit);
+  e.flat=e.st+k/G.D*e.ct;e.up=Math.max(0,e.ct-k/G.D*e.st);return e;
+}
+// A point of the ground on the screen, h above it: [x, y, size]
+function orbProject(G,x,y,e,h=0){
+  const Y=x*e.s+y*e.c,z=G.D/Math.max(G.D*.1,G.D-Y*e.ct-h*e.st);return [e.x+e.fit*(G.cx+(x*e.c-y*e.s)*z),e.y+e.fit*(G.sky+(e.k-h*e.ct+Y*e.st)*z),z*e.fit];
+}
 // How many figures fit inside the inner perimeter, and how large they are when n of them are there
 function orbRoom(G,n){
   const f=CONFIG.figure,area=(Math.PI*G.ix*G.iy-90*76)*f.fill/G.crowd,cell=2*f.radius*f.gap;
@@ -218,37 +228,51 @@ function orbEngine(rnd=Math.random){
     },
     // How much of a figure is visible: it appears and disappears in the distance
     shown:e=>e.state==='SPAWNING'?0:e.alpha*Math.max(0,Math.min(1,(G.far-Math.hypot(e.x,e.y))/(G.R*.3))),
-    // The figure at a point of the picture, the scene turned by angle a: the one in front
-    at(x,y,a=0){const c=Math.cos(a),s=Math.sin(a);let best=null,top=0;for(const e of live){if(e.state==='SPAWNING')continue;const [px,py,z]=orbProject(G,e.x,e.y,c,s),r=radius()*z;if(z>top&&Math.hypot(px-x,py-r*C.figure.lift-y)<r+3){top=z;best=e;}}return best;}
+    // The figure at a point of the picture as it is seen now: the one in front
+    at(x,y,eye){let best=null,top=0;for(const e of live){if(e.state==='SPAWNING')continue;const [px,py,z]=orbProject(G,e.x,e.y,eye),r=radius()*z;if(z>top&&Math.hypot(px-x,py-r*C.figure.lift*eye.up-y)<r+3){top=z;best=e;}}return best;}
   };
 }
 // The picture: one element that lives as long as the page and moves into the card after every redraw of the overview
 function orbStage(){
   const C=CONFIG,Z=C.zoom,E=orbEngine(),el=document.createElement('div'),still=window.matchMedia('(prefers-reduced-motion:reduce)');
   el.className='bo-stage';el.tabIndex=0;el.setAttribute('role','group');
-  el.innerHTML='<canvas></canvas><svg class="bo-svg" role="img"><g></g></svg><svg class="bo-face" aria-hidden="true"></svg><div class="bo-hint"></div>';
-  const cv=el.children[0],svg=el.children[1],world=svg.firstElementChild,face=el.children[2],hint=el.children[3],ctx=cv.getContext('2d'),view={k:1,x:0,y:0},goal={k:1,x:0,y:0},ptr=new Map(),sprites=new Map();
+  el.innerHTML='<svg class="bo-floor" aria-hidden="true"></svg><canvas></canvas><svg class="bo-svg" role="img"><g></g></svg><svg class="bo-face" aria-hidden="true"></svg><div class="bo-hint"></div>';
+  const [ground,cv,svg,face,hint]=el.children,world=svg.firstElementChild,ctx=cv.getContext('2d'),view={k:1,x:0,y:0},goal={k:1,x:0,y:0},ptr=new Map(),sprites=new Map();
   let raf=0,last=0,seen=true,measure=false,dpr=1,site=['',0],hover='',drag=null,moved=0,mouse=null,ticks=0,settled='',shownSite='';const order=[];
-  let angle=0,spin=null,trail=[],sides=['',''],stood='',side=-1;
+  let angle=0,tilt=0,spin=null,trail=[],sides=['',''],stood='',side=-1;
+  // Painted on the floor: two words in huge letters along the inside of the inner perimeter, as large as fits
+  function letters(){
+    const G=E.G,F=C.floor,R=G.ri,r=R*F.at,a=F.arc*Math.PI/360,x=r*Math.sin(a),y=r*Math.cos(a),t=i18n.text('Your website').toLocaleUpperCase(i18n.language||'en');
+    ground.setAttribute('viewBox',[-R,-R,2*R,2*R].join(' '));ground.style.width=ground.style.height=2*R*F.sharp+'px';
+    ground.innerHTML='<path id="bo-arc" fill="none" d="M'+-x+' '+y+'A'+r+' '+r+' 0 '+(F.arc>180?1:0)+' 0 '+x+' '+y+'"/><text text-anchor="middle" style="fill:'+F.color+';font-size:100px;letter-spacing:'+F.gap+'em"><textPath href="#bo-arc" startOffset="50%">'+escapeHtml(t)+'</textPath></text>';
+    const w=ground.lastChild,m=document.createElementNS('http://www.w3.org/2000/svg','text');m.setAttribute('style',w.getAttribute('style'));m.textContent=t;ground.append(m);
+    const long=m.getComputedTextLength();m.remove();w.style.fontSize=Math.min(R*F.most,100*2*a*r*.97/(long||1))+'px';
+  }
   // The monitor: its body (the outline of a slab) in the picture, its front or back as an element in true perspective, sharp when zoomed
-  function stand(){
-    const G=E.G,M=C.monitor,key=[angle.toFixed(4),view.k.toFixed(4),view.x.toFixed(1),view.y.toFixed(1)].join();if(key===stood)return;const fresh=!stood;stood=key;
-    const c=Math.cos(angle),s=Math.sin(angle),t=M.angle*Math.PI/180,ct=Math.cos(t),st=Math.sin(t),f=v=>v.toFixed(2);
+  function stand(eye){
+    const G=E.G,M=C.monitor,key=[angle.toFixed(4),tilt.toFixed(4),view.k.toFixed(4),view.x.toFixed(1),view.y.toFixed(1)].join();if(key===stood)return;const fresh=!stood;stood=key;
+    const {c,s}=eye,t=M.angle*Math.PI/180,ct=Math.cos(t),st=Math.sin(t),f=v=>v.toFixed(2);
     // A point of the plane (u to the right, w up along it, d behind it) on the screen
-    const at=(u,w,d)=>orbProject(G,u,-w*ct-d*st,c,s,w*st-d*ct),back=at(0,M.low,0),q=[at(-1,M.low,0),at(1,M.low,0),at(0,M.high,0)],turned=(q[1][0]-q[0][0])*(q[2][1]-q[0][1])-(q[1][1]-q[0][1])*(q[2][0]-q[0][0])>0?1:0;
+    const at=(u,w,d)=>orbProject(G,u,-w*ct-d*st,eye,w*st-d*ct),foot=orbProject(G,0,0,eye),q=[at(-1,M.low,0),at(1,M.low,0),at(0,M.high,0)],turned=(q[1][0]-q[0][0])*(q[2][1]-q[0][1])-(q[1][1]-q[0][1])*(q[2][0]-q[0][0])>0?1:0;
     // The outline around the eight corners
     const e=1.2,p=[];for(const d of [0,M.thick])for(const u of [e-M.w/2,M.w/2-e])for(const w of [M.low+e,M.high-e])p.push(at(u,w,d));p.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
     const half=l=>{const o=[];for(const a of l){while(o.length>1){const [m,n]=o.slice(-2);if((n[0]-m[0])*(a[1]-m[1])-(n[1]-m[1])*(a[0]-m[0])<=0)o.pop();else break;}o.push(a);}o.pop();return o;},hull=[...half(p),...half([...p].reverse())];
-    world.innerHTML='<ellipse cx="'+f(back[0])+'" cy="'+f(G.cy)+'" rx="'+f(6+M.w*.45*Math.abs(c))+'" ry="'+f((6+M.w*.45*Math.abs(s))*G.k/G.D)+'" fill="'+C.shadow+'" opacity=".1"/><path d="M'+hull.map(a=>f(a[0])+' '+f(a[1])).join('L')+'Z" fill="#06203a" stroke="#06203a" stroke-width="2" stroke-linejoin="round"/>';
+    world.innerHTML='<ellipse cx="'+f(foot[0])+'" cy="'+f(foot[1])+'" rx="'+f((6+M.w*.45*Math.abs(c))*eye.fit)+'" ry="'+f((6+M.w*.45*Math.abs(s))*eye.flat*eye.fit)+'" fill="'+C.shadow+'" opacity=".1"/><path d="M'+hull.map(a=>f(a[0])+' '+f(a[1])).join('L')+'Z" fill="#06203a" stroke="#06203a" stroke-width="2" stroke-linejoin="round"/>';
     // The side that is seen: the plane at its depth, as a 3D matrix of this element. Drawn four times as large, so it stays sharp
     const N=4,FW=240,FH=62,m=turned?-1:1,d=turned?M.thick:0;
     if(fresh||side!==turned){side=turned;face.setAttribute('viewBox',-FW/2+' '+-FH+' '+FW+' '+FH);face.style.width=FW*N+'px';face.style.height=FH*N+'px';face.innerHTML=sides[turned];}
-    // Linear in [p, q, 1], the pixels of the element: u = m(p/N − FW/2), w = FH − q/N
-    const u=[m/N,0,-m*FW/2],w=[0,-1/N,FH],Y=w.map((v,i)=>-v*ct-(i===2?d*st:0)),h=w.map((v,i)=>v*st-(i===2?d*ct:0)),den=[0,1,2].map(i=>(i===2?1:0)-(u[i]*s+Y[i]*c)/G.D);
-    const X=[0,1,2].map(i=>view.k*(G.cx*den[i]+u[i]*c-Y[i]*s)+view.x*den[i]),V=[0,1,2].map(i=>view.k*(G.sky*den[i]+(i===2?G.k:0)-h[i])+view.y*den[i]);
-    face.style.transform='matrix3d('+[X[0],V[0],0,den[0],X[1],V[1],0,den[1],0,0,1,0,X[2],V[2],0,den[2]].map(v=>+v.toFixed(9)).join()+')';
+    // A flat element in perspective. X, Y (to the viewer) and h (up) are linear in [p, q, 1], the pixels of the element
+    const plane=(o,x,y,h)=>{
+      const near=[0,1,2].map(i=>x[i]*s+y[i]*c),den=[0,1,2].map(i=>(i===2?1:0)-(near[i]*eye.ct+h[i]*eye.st)/G.D);
+      const X=[0,1,2].map(i=>view.k*(eye.x*den[i]+eye.fit*(G.cx*den[i]+x[i]*c-y[i]*s))+view.x*den[i]),V=[0,1,2].map(i=>view.k*(eye.y*den[i]+eye.fit*(G.sky*den[i]+(i===2?eye.k:0)-h[i]*eye.ct+near[i]*eye.st))+view.y*den[i]);
+      o.style.transform='matrix3d('+[X[0],V[0],0,den[0],X[1],V[1],0,den[1],0,0,1,0,X[2],V[2],0,den[2]].map(v=>+v.toFixed(9)).join()+')';
+    };
+    if(fresh)letters();plane(ground,[1/C.floor.sharp,0,-G.ri],[0,1/C.floor.sharp,-G.ri],[0,0,0]);
+    // The monitor: u = m(p/N − FW/2), w = FH − q/N
+    const u=[m/N,0,-m*FW/2],w=[0,-1/N,FH],Y=w.map((v,i)=>-v*ct-(i===2?d*st:0)),h=w.map((v,i)=>v*st-(i===2?d*ct:0));
+    plane(face,u,Y,h);
   }
-  const S={el,engine:E,view,get angle(){return angle;},active:false,get busy(){return ptr.size>0;}};
+  const S={el,engine:E,view,get angle(){return angle;},get tilt(){return tilt;},active:false,get busy(){return ptr.size>0;}};
   // A figure as a bitmap, drawn once by drawFigure per colour and size; until a sharper one is ready the previous one is used
   function sprite(e){
     const k=e.g.k,info=KINDS[k],off=!!e.rec?.off,key=k+(off?'!':''),need=E.scale*E.G.front*dpr*view.k,q=[1,1.5,2,3,4,6,8,12].find(v=>v>=need)||12;let s=sprites.get(key);
@@ -262,23 +286,22 @@ function orbStage(){
   function draw(){
     const G=E.G;if(!G)return;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);
     ctx.setTransform(dpr*view.k,0,0,dpr*view.k,dpr*view.x,dpr*view.y);
-    // The floor of the disk and its two lines, painted on the ground: thinner at the back
-    const oval=share=>{const o=G.ring(share);ctx.moveTo(G.cx+o.rx,o.y);ctx.ellipse(G.cx,o.y,o.rx,o.ry,0,0,2*Math.PI);},line=(share,w,col)=>{const h=w/2/G.rx;ctx.beginPath();oval(share+h);oval(share-h);ctx.fillStyle=col;ctx.fill('evenodd');};
-    const floor=ctx.createLinearGradient(0,G.oy-G.ry,0,G.oy+G.ry);floor.addColorStop(0,C.floor[0]);floor.addColorStop(1,C.floor[1]);ctx.beginPath();oval(1);ctx.fillStyle=floor;ctx.fill();
-    line(C.inner,1.3,C.ring);line(1,2.2,C.shield);
+    // The two perimeters, only their outlines, painted on the ground: thinner at the back
+    const eye=orbEye(G,angle,tilt),oval=share=>{for(let i=0;i<=96;i++){const a=i*Math.PI/48,q=orbProject(G,G.R*share*Math.cos(a),G.R*share*Math.sin(a),eye);if(i)ctx.lineTo(q[0],q[1]);else ctx.moveTo(q[0],q[1]);}ctx.closePath();};
+    const line=(share,w,col)=>{const h=w/2/G.rx/eye.fit;ctx.beginPath();oval(share+h);oval(share-h);ctx.fillStyle=col;ctx.fill('evenodd');};
+    line(C.inner,1.3,C.ring);line(1,1.6,C.ring);
     // Impact: the part of the perimeter around the point of contact, equally long everywhere on the ellipse
     ctx.lineCap='round';ctx.strokeStyle=C.arc.color;
-    const c=Math.cos(angle),s=Math.sin(angle);
-    for(const a of E.arcs){const p=1-a.t/C.arc.seconds,h=C.arc.length/2/G.R,z=orbProject(G,G.R*Math.cos(a.a),G.R*Math.sin(a.a),c,s)[2];
+    for(const a of E.arcs){const p=1-a.t/C.arc.seconds,h=C.arc.length/2/G.R,z=orbProject(G,G.R*Math.cos(a.a),G.R*Math.sin(a.a),eye)[2];
       for(const [l,w,o] of [[1,.45,.35],[.72,.75,.5],[.42,1,1]]){ctx.globalAlpha=p*p*o;ctx.lineWidth=C.arc.width*w*z;ctx.beginPath();
-        for(let i=-6;i<=6;i++){const b=a.a+h*l*i/6,q=orbProject(G,G.R*Math.cos(b),G.R*Math.sin(b),c,s);ctx.lineTo(q[0],q[1]);}ctx.stroke();}}
+        for(let i=-6;i<=6;i++){const b=a.a+h*l*i/6,q=orbProject(G,G.R*Math.cos(b),G.R*Math.sin(b),eye);ctx.lineTo(q[0],q[1]);}ctx.stroke();}}
     // From back to front, each with a shadow on the floor
-    order.length=0;for(const e of E.live){const o=E.shown(e);if(o<=0)continue;const q=orbProject(G,e.x,e.y,c,s),z=24*E.scale*q[2];if(q[0]<-z||q[0]>G.W+z||q[1]<-z||q[1]>G.H+z*2)continue;e.sx=q[0];e.sy=q[1];e.z=z;e.o=o;order.push(e);}
+    order.length=0;for(const e of E.live){const o=E.shown(e);if(o<=0)continue;const q=orbProject(G,e.x,e.y,eye),z=24*E.scale*q[2];if(q[0]<-z||q[0]>G.W+z||q[1]<-z||q[1]>G.H+z*2)continue;e.sx=q[0];e.sy=q[1];e.z=z;e.o=o;order.push(e);}
     order.sort((a,b)=>a.sy-b.sy);ctx.fillStyle=C.shadow;
     for(const e of order){const im=sprite(e);if(!im)continue;const z=e.z,o=e.o*(hover&&hover!==e.g.k?.18:1);
-      ctx.globalAlpha=o*.13;ctx.beginPath();ctx.ellipse(e.sx,e.sy,z*.34,z*.34*G.ry/G.rx,0,0,2*Math.PI);ctx.fill();
-      ctx.globalAlpha=o;ctx.drawImage(im,e.sx-z/2,e.sy-z*.93,z,z);}
-    ctx.globalAlpha=1;stand();
+      ctx.globalAlpha=o*.13;ctx.beginPath();ctx.ellipse(e.sx,e.sy,z*.34,z*.34*eye.flat,0,0,2*Math.PI);ctx.fill();
+      ctx.globalAlpha=o;ctx.drawImage(im,e.sx-z/2,e.sy-z*(.5+.43*eye.up),z,z);}
+    ctx.globalAlpha=1;stand(eye);
   }
   function kick(){if(!raf&&el.isConnected&&seen&&!document.hidden){last=0;raf=requestAnimationFrame(frame);}}
   function frame(now){
@@ -287,7 +310,7 @@ function orbStage(){
     // A long pause (a hidden tab) does not count: the simulation goes on where it was
     const dt=last?Math.min(.05,(now-last)/1000):1/60,f=1-Math.exp(-dt*Z.ease);last=now;let turning=false;
     if(Math.abs(goal.k-view.k)+Math.abs(goal.x-view.x)/99+Math.abs(goal.y-view.y)/99>.001){for(const q of ['k','x','y'])view[q]+=(goal[q]-view[q])*f;turning=true;}else Object.assign(view,goal);
-    if(spin){spin.t+=dt;const u=Math.min(1,spin.t/spin.T);angle=spin.a+spin.d*(1-(1-u)*(1-u));turning=true;if(u>=1){spin=null;angle%=2*Math.PI;}}
+    if(spin){spin.t+=dt;const u=Math.min(1,spin.t/spin.T);angle=spin.a+spin.d*(1-(1-u)*(1-u));if(spin.dp)tilt=spin.p+spin.dp*(1-(1-u)*(1-u));turning=true;if(u>=1){spin=null;angle%=2*Math.PI;}}
     const t='translate('+view.x.toFixed(2)+' '+view.y.toFixed(2)+') scale('+view.k.toFixed(4)+')';if(world.getAttribute('transform')!==t)world.setAttribute('transform',t);
     if(!still.matches){settled='';E.step(dt);}else{const sig=JSON.stringify([E.G.W,[...E.groups.values()].map(g=>[g.key,g.target])]);if(sig!==settled){settled=sig;E.settle();}}
     if(mouse&&++ticks%12===0)under();
@@ -295,7 +318,7 @@ function orbStage(){
   }
   function fit(){
     measure=false;const W=Math.round(el.clientWidth);if(!W)return;const d=Math.min(2,window.devicePixelRatio||1);
-    if(E.G?.W!==W){E.setGeometry(orbGeometry(W));Object.assign(goal,{k:1,x:0,y:0});Object.assign(view,goal);el.style.height=E.G.H+'px';svg.setAttribute('viewBox','0 0 '+W+' '+E.G.H);shownSite='';if(S.apply)S.apply();}
+    if(E.G?.W!==W){E.setGeometry(orbGeometry(W));tilt=tilted(tilt);Object.assign(goal,{k:1,x:0,y:0});Object.assign(view,goal);el.style.height=E.G.H+'px';svg.setAttribute('viewBox','0 0 '+W+' '+E.G.H);shownSite='';if(S.apply)S.apply();}
     const w=Math.round(W*d),h=Math.round(E.G.H*d);if(cv.width!==w||cv.height!==h){dpr=d;cv.width=w;cv.height=h;draw();}
     const key=E.G.W+'|'+site.join('|');if(key!==shownSite){shownSite=key;sides=orbitSite(E.G,site[0],site[1]);stood='';}
     kick();
@@ -306,8 +329,10 @@ function orbStage(){
   const pan=(x,y)=>{goal.x+=x;goal.y+=y;clamp();Object.assign(view,{x:goal.x,y:goal.y});kick();};
   const reset=()=>{goal.k=1;goal.x=goal.y=0;kick();};
   // Turn the scene around the website; after a release it goes on at the speed of the pointer and slows down to nothing
-  const rate=()=>1/(E.G.rx*view.k),turnBy=(d,T)=>{spin={a:angle,d,T,t:0};kick();};
-  function twist(dx){const now=performance.now();spin=null;angle-=dx*rate();trail.push([now,dx]);while(trail.length&&now-trail[0][0]>100)trail.shift();kick();}
+  const rate=()=>1/(E.G.rx*view.k),turnBy=(d,T,dp=0)=>{spin={a:angle,d,T,t:0,p:tilt,dp};kick();};
+  // Up and down: around the horizontal axis, without going on after a release
+  const tilted=t=>Math.max(C.turn.low-Math.atan2(E.G.k,E.G.D),Math.min(C.turn.high,t));
+  function twist(dx,dy){const now=performance.now();spin=null;angle-=dx*rate();tilt=tilted(tilt+dy*C.turn.tilt/view.k);trail.push([now,dx]);while(trail.length&&now-trail[0][0]>100)trail.shift();kick();}
   function letGo(){
     const now=performance.now(),q=trail.filter(p=>now-p[0]<100);trail=[];if(still.matches||q.length<2)return;
     const v=Math.max(-C.turn.max,Math.min(C.turn.max,-q.slice(1).reduce((a,p)=>a+p[1],0)*rate()*1000/Math.max(16,q[q.length-1][0]-q[0][0])));if(Math.abs(v)>.05)turnBy(v*C.turn.stop/2,C.turn.stop);
@@ -317,7 +342,7 @@ function orbStage(){
   const point=e=>{const b=cv.getBoundingClientRect(),s=E.G.W/(b.width||1);return [(e.clientX-b.left)*s,(e.clientY-b.top)*s];};
   // The figure below the pointer: its address as a tip, its card in the legend; also when it walks away from a still pointer
   function under(){
-    const h=mouse&&!ptr.size?E.at((mouse[0]-view.x)/view.k,(mouse[1]-view.y)/view.k,angle):null;
+    const h=mouse&&!ptr.size?E.at((mouse[0]-view.x)/view.k,(mouse[1]-view.y)/view.k,orbEye(E.G,angle,tilt)):null;
     if(h)el.dataset.tip=orbitTip(h);else if(el.dataset.tip){delete el.dataset.tip;const t=document.getElementById('bo-tip');if(t)t.hidden=true;}
     orbitLight(h?h.g.k:'',true);
   }
@@ -329,18 +354,18 @@ function orbStage(){
     if(!q){if(e.pointerType!=='touch'){mouse=p;under();}return;}
     ptr.set(e.pointerId,p);moved+=Math.hypot(p[0]-q[0],p[1]-q[1]);
     if(ptr.size===2){const n=gap();pan(n[0]-drag[0],n[1]-drag[1]);zoomAt(n[0],n[1],n[2]/drag[2]);Object.assign(view,goal);drag=n;}
-    else if(ptr.size===1&&moved>Z.click){if(!el.classList.contains('drag')){el.classList.add('drag');under();}twist(p[0]-q[0]);}
+    else if(ptr.size===1&&moved>Z.click){if(!el.classList.contains('drag')){el.classList.add('drag');under();}twist(p[0]-q[0],p[1]-q[1]);}
   });
   const up=e=>{if(!ptr.delete(e.pointerId))return;if(!ptr.size){el.classList.remove('drag');if(e.type==='pointerup'&&moved<=Z.click)activate(true);else letGo();}};
   for(const t of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(t,up);
   el.addEventListener('pointerleave',()=>{under(mouse=null);});
   el.addEventListener('wheel',e=>{if(!S.active)return;e.preventDefault();const [x,y]=point(e);zoomAt(x,y,Math.exp(-e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?300:1)*Z.wheel));},{passive:false});
-  const front=()=>{const a=angle%(2*Math.PI);angle=a;turnBy(-(Math.abs(a)>Math.PI?a-Math.sign(a)*2*Math.PI:a),still.matches?.01:.6);};
+  const front=()=>{const a=angle%(2*Math.PI);angle=a;turnBy(-(Math.abs(a)>Math.PI?a-Math.sign(a)*2*Math.PI:a),still.matches?.01:.6,-tilt);};
   el.addEventListener('dblclick',e=>{e.preventDefault();reset();front();});
   el.addEventListener('keydown',e=>{
     if(!S.active){if(e.key==='Enter'||e.key===' '){e.preventDefault();activate(true);}return;}
-    const G=E.G,m={ArrowUp:[0,40],ArrowDown:[0,-40]}[e.key],t={ArrowLeft:1,ArrowRight:-1}[e.key];
-    if(t)turnBy(t*C.turn.key,still.matches?.01:.5);else if(m)pan(m[0],m[1]);else if(e.key==='+'||e.key==='=')zoomAt(G.W/2,G.H/2,1.3);else if(e.key==='-')zoomAt(G.W/2,G.H/2,1/1.3);else if(e.key==='0'){reset();front();}else return;e.preventDefault();
+    const G=E.G,m={ArrowUp:-1,ArrowDown:1}[e.key],t={ArrowLeft:1,ArrowRight:-1}[e.key];
+    if(t)turnBy(t*C.turn.key,still.matches?.01:.5);else if(m)turnBy(0,still.matches?.01:.3,tilted(tilt+m*.15)-tilt);else if(e.key==='+'||e.key==='=')zoomAt(G.W/2,G.H/2,1.3);else if(e.key==='-')zoomAt(G.W/2,G.H/2,1/1.3);else if(e.key==='0'){reset();front();}else return;e.preventDefault();
   });
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.active){e.stopPropagation();activate(false);}},true);
   document.addEventListener('pointerdown',e=>{if(S.active&&!el.contains(e.target))activate(false);},true);
@@ -415,7 +440,8 @@ const style=document.createElement('style');style.textContent=`
 .bo-tip{position:absolute;z-index:5;pointer-events:none;background:#0B2D4F;color:#fff;font-size:12px;line-height:1.45;padding:7px 9px;border-radius:7px;box-shadow:0 4px 14px rgba(11,45,79,.25);max-width:260px}
 .bo-tip i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}.bo-tip b{font-variant-numeric:tabular-nums}
 .bo-stage{position:relative;height:360px;margin:6px 0 8px;overflow:hidden;border-radius:8px;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}.bo-stage.on{cursor:grab;touch-action:none;box-shadow:inset 0 0 0 1.5px #007F79}.bo-stage.drag{cursor:grabbing}.bo-stage:focus{outline:0}.bo-stage:focus-visible{outline:2px solid #007F79;outline-offset:1px}
-.bo-box .bo-stage svg.bo-face{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;overflow:visible;pointer-events:none}
+.bo-floor text{font-family:'Arial Black','Helvetica Neue',Impact,Arial,sans-serif;font-weight:900}
+.bo-box .bo-stage svg.bo-floor,.bo-box .bo-stage svg.bo-face{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;overflow:visible;pointer-events:none}
 .bo-stage canvas,.bo-stage .bo-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .bo-hint{position:absolute;right:8px;bottom:6px;max-width:calc(100% - 16px);padding:2px 8px;border-radius:5px;background:rgba(255,255,255,.88);color:#52606d;font-size:11.5px;pointer-events:none}.bo-stage:not(.on) .bo-hint{opacity:0;transition:opacity .15s}.bo-stage:hover .bo-hint,.bo-stage:focus-visible .bo-hint{opacity:1}@media(hover:none){.bo-stage .bo-hint{opacity:1}}
 .bo-legend{display:block;width:100%;height:auto}
@@ -436,7 +462,7 @@ function paint(){
   if(!STATE.orb){STATE.orb=orbStage();tips(STATE.orb.el);}
   STATE.orb.set(data.site||'',total,groups,(data.site||'')+': '+groups.map(q=>i18n.text(KINDS[q.k][0])+' '+q.ips.length).join(', '));STATE.orb.mount(box.querySelector('.bo-slot'));
 }
-window.BotsOrbit={version:'0.6.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
+window.BotsOrbit={version:'0.7.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
   const first=!last;last={root,data};paint();
   if(first)new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(()=>{const w=last.root.querySelector('.bo-box')?.clientWidth;if(w&&w!==width)paint();},120);}).observe(root);
 }};
