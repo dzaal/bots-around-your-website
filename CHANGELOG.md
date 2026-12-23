@@ -1,3 +1,7 @@
+## 0.5.0 – 2026-12-23
+
+A new engine on canvas: hundreds of figures that look ahead, keep their distance and walk around each other. Bad bots fly straight at the website and bounce off.
+
 ## 0.4.0 – 2026-12-21
 
 Good robots smile, bad ones frown. An arrow from every label to the closest figure of its kind.
