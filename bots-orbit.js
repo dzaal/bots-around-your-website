@@ -1,4 +1,4 @@
-/* Bots around your website 0.7.0: 3D, tilt, and YOUR WEBSITE painted on the floor
+/* Bots around your website 0.8.0: 3D, country flags and a screenshot on the monitor
    https://github.com/dzaal/bots-around-your-website · MIT License · Copyright (c) 2026 Dirk Zaal
    BotsOrbit.draw(element, data) draws it; call it again with new data and the figures come and go. */
 (function(){'use strict';
@@ -19,7 +19,7 @@ const CONFIG={
   camera:{disk:30,distance:45},                   // a disk of 30 metres seen from 45 metres off its centre: figures at the front are twice as large as at the back
   ring:'#d3dbe4',shadow:'#0b2d4f',
   floor:{color:'#eceff3',at:.93,arc:200,gap:.13,most:.36,sharp:3}, // the words on the floor: baseline and largest size as a share of the inner perimeter, arc in degrees
-  monitor:{w:64,low:17,high:57,thick:5,angle:70},  // the website: size, from low to high above its foot, degrees between the monitor and the ground
+  monitor:{w:84,low:17,high:72,thick:5,angle:70},  // the website: size, from low to high above its foot, degrees between the monitor and the ground
   figure:{radius:10,scale:.92,minScale:.5,gap:1.12,fill:.62,lift:.8}, // size of a figure; it shrinks to minScale in a crowd
   spread:.26,anywhere:.14,far:2.2,site:56,        // spread around the direction (radians), share of bad bots from anywhere, start at 2.2 × the outer radius, room of the website
   // The rebound starts at the incoming speed and stops after rebound seconds (easeOutQuad): distance = speed × rebound / 2 = 30–40 px
@@ -259,7 +259,7 @@ function orbStage(){
     const half=l=>{const o=[];for(const a of l){while(o.length>1){const [m,n]=o.slice(-2);if((n[0]-m[0])*(a[1]-m[1])-(n[1]-m[1])*(a[0]-m[0])<=0)o.pop();else break;}o.push(a);}o.pop();return o;},hull=[...half(p),...half([...p].reverse())];
     world.innerHTML='<ellipse cx="'+f(foot[0])+'" cy="'+f(foot[1])+'" rx="'+f((6+M.w*.45*Math.abs(c))*eye.fit)+'" ry="'+f((6+M.w*.45*Math.abs(s))*eye.flat*eye.fit)+'" fill="'+C.shadow+'" opacity=".1"/><path d="M'+hull.map(a=>f(a[0])+' '+f(a[1])).join('L')+'Z" fill="#06203a" stroke="#06203a" stroke-width="2" stroke-linejoin="round"/>';
     // The side that is seen: the plane at its depth, as a 3D matrix of this element. Drawn four times as large, so it stays sharp
-    const N=4,FW=240,FH=62,m=turned?-1:1,d=turned?M.thick:0;
+    const N=4,FW=240,FH=M.high+5,m=turned?-1:1,d=turned?M.thick:0;
     if(fresh||side!==turned){side=turned;face.setAttribute('viewBox',-FW/2+' '+-FH+' '+FW+' '+FH);face.style.width=FW*N+'px';face.style.height=FH*N+'px';face.innerHTML=sides[turned];}
     // A flat element in perspective. X, Y (to the viewer) and h (up) are linear in [p, q, 1], the pixels of the element
     const plane=(o,x,y,h)=>{
@@ -320,7 +320,7 @@ function orbStage(){
     measure=false;const W=Math.round(el.clientWidth);if(!W)return;const d=Math.min(2,window.devicePixelRatio||1);
     if(E.G?.W!==W){E.setGeometry(orbGeometry(W));tilt=tilted(tilt);Object.assign(goal,{k:1,x:0,y:0});Object.assign(view,goal);el.style.height=E.G.H+'px';svg.setAttribute('viewBox','0 0 '+W+' '+E.G.H);shownSite='';if(S.apply)S.apply();}
     const w=Math.round(W*d),h=Math.round(E.G.H*d);if(cv.width!==w||cv.height!==h){dpr=d;cv.width=w;cv.height=h;draw();}
-    const key=E.G.W+'|'+site.join('|');if(key!==shownSite){shownSite=key;sides=orbitSite(E.G,site[0],site[1]);stood='';}
+    const shot=shots.get(site[0])||'',key=E.G.W+'|'+site.join('|')+'|'+shot;if(key!==shownSite){shownSite=key;sides=orbitSite(E.G,site[0],site[1],shot);stood='';}
     kick();
   }
   // Zoom and pan. The picture never shows anything outside the unzoomed view, so figures always start out of sight
@@ -337,13 +337,19 @@ function orbStage(){
     const now=performance.now(),q=trail.filter(p=>now-p[0]<100);trail=[];if(still.matches||q.length<2)return;
     const v=Math.max(-C.turn.max,Math.min(C.turn.max,-q.slice(1).reduce((a,p)=>a+p[1],0)*rate()*1000/Math.max(16,q[q.length-1][0]-q[0][0])));if(Math.abs(v)>.05)turnBy(v*C.turn.stop/2,C.turn.stop);
   }
+  // The newest picture there is of the website, on the monitor; asked once per website, the number alone when there is none
+  const shots=new Map();
+  function picture(dom){
+    if(!dom||shots.has(dom)||!shotUrl)return;shots.set(dom,'');const im=new Image(),url=shotUrl;
+    im.onload=()=>{if(im.naturalWidth<50)return;shots.set(dom,url);if(site[0]===dom){measure=true;kick();}};im.src=url;
+  }
   function label(){hint.textContent=i18n.text(S.active?'Scroll to zoom, drag to turn, double-click to reset, Esc to stop':'Drag to turn, click to zoom');}
   function activate(on){if(S.active===on)return;S.active=on;el.classList.toggle('on',on);label();if(!on)reset();}
   const point=e=>{const b=cv.getBoundingClientRect(),s=E.G.W/(b.width||1);return [(e.clientX-b.left)*s,(e.clientY-b.top)*s];};
   // The figure below the pointer: its address as a tip, its card in the legend; also when it walks away from a still pointer
   function under(){
     const h=mouse&&!ptr.size?E.at((mouse[0]-view.x)/view.k,(mouse[1]-view.y)/view.k,orbEye(E.G,angle,tilt)):null;
-    if(h)el.dataset.tip=orbitTip(h);else if(el.dataset.tip){delete el.dataset.tip;const t=document.getElementById('bo-tip');if(t)t.hidden=true;}
+    if(h){el.dataset.tip=orbitTip(h);}else if(el.dataset.tip){delete el.dataset.tip;const t=document.getElementById('bo-tip');if(t)t.hidden=true;}
     orbitLight(h?h.g.k:'',true);
   }
   const gap=()=>{const [a,b]=[...ptr.values()];return [(a[0]+b[0])/2,(a[1]+b[1])/2,Math.hypot(a[0]-b[0],a[1]-b[1])||1];};
@@ -377,7 +383,7 @@ function orbStage(){
   // reported when that is the width of before: so measure at the next frame, never here
   S.mount=slot=>{const focus=S.focus;S.focus=false;slot.replaceWith(el);label();measure=true;kick();if(focus)el.focus({preventScroll:true});};
   // New numbers: only the targets of the simulation change
-  S.set=(dom,total,groups,aria)=>{site=[dom,total];el.setAttribute('aria-label',aria);svg.setAttribute('aria-label',aria);S.apply=()=>E.setTargets(orbitTargets(E.G,groups).list);if(E.G)S.apply();measure=true;kick();};
+  S.set=(dom,total,groups,aria)=>{site=[dom,total];picture(dom);el.setAttribute('aria-label',aria);svg.setAttribute('aria-label',aria);S.apply=()=>E.setTargets(orbitTargets(E.G,groups).list);if(E.G)S.apply();measure=true;kick();};
   return S;
 }
 // How many figures every kind gets: one per address. More than fit: the largest group (mostly visitors) gives way first.
@@ -393,10 +399,12 @@ function orbitTargets(G,groups){
 const orbShort=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
 // The website: a monitor on the centre of the disk that leans back a little, with the name below it. Both sides are drawn flat, in
 // the plane of the monitor (0,0 = the foot, y down); the stage puts them in perspective
-function orbitSite(G,dom,total){
+function orbitSite(G,dom,total,shot=''){
   const name='<text class="bo-d" x="0" y="-3" text-anchor="middle">'+escapeHtml(orbShort(dom,Math.max(12,Math.floor(G.ix*1.3/6.4))))+'</text>',{w,low,high}=CONFIG.monitor,h=high-low;
   return ['<rect x="'+-w/2+'" y="'+-high+'" width="'+w+'" height="'+h+'" rx="4" fill="#0B2D4F"/><rect x="'+(4-w/2)+'" y="'+(8-high)+'" width="'+(w-8)+'" height="'+(h-12)+'" rx="2" fill="#dbe7f2"/><circle cx="'+(5-w/2)+'" cy="'+(4-high)+'" r="1.3" fill="#fff"/><circle cx="'+(9.5-w/2)+'" cy="'+(4-high)+'" r="1.3" fill="#fff"/>'
-    +'<text class="bo-c" x="0" y="'+(8-high+(h-12)/2+5.5)+'" text-anchor="middle">'+num(total)+'</text>'+name,
+    // With a picture of the website: the number in a bar at the bottom of the screen
+    +(shot?'<image href="'+escapeHtml(shot)+'" x="'+(4-w/2)+'" y="'+(8-high)+'" width="'+(w-8)+'" height="'+(h-12)+'" preserveAspectRatio="xMidYMin slice"/><rect x="'+(4-w/2)+'" y="'+(-low-17)+'" width="'+(w-8)+'" height="13" fill="#0B2D4F" opacity=".84"/>':'')
+    +'<text class="bo-c" x="0" y="'+(shot?-low-6.6:8-high+(h-12)/2+5.5)+'" text-anchor="middle"'+(shot?' style="fill:#fff;font-size:11px"':'')+'>'+num(total)+'</text>'+name,
     '<rect x="'+-w/2+'" y="'+-high+'" width="'+w+'" height="'+h+'" rx="4" fill="#0B2D4F"/><rect x="-13" y="'+(9-high)+'" width="26" height="'+(h-18)+'" rx="3" fill="#1b4468"/>'+[0,1,2].map(i=>'<path d="M-7 '+(14.5-high+i*5)+'H7" stroke="#0B2D4F" stroke-width="1.6" stroke-linecap="round"/>').join('')+name];
 }
 // A card per kind below the picture, so the way in stays free on every side
@@ -424,8 +432,10 @@ function drawFigure(x,y,col,kind,s){
       :'<path d="M'+P(-2.1,.5)+' Q'+P(0,2.4)+' '+P(2.1,.5)+'" stroke="'+ink+'" stroke-width=".9" fill="none" stroke-linecap="round"/>');
 }
 
-function orbitTip(e){const f=figures.get(e.rec?.ip)||{},[name,col]=KINDS[e.g.k];
-  return '<div><b>'+escapeHtml(f.name||name)+'</b></div><div><i style="background:'+col+'"></i>'+escapeHtml(i18n.format('{n} requests',{n:num(f.requests||1)}))+'</div>'+(f.blocked?'<div>'+escapeHtml(i18n.text('Blocked'))+'</div>':'');}
+// Name, flag and country, kind, requests
+function orbitTip(e){const f=figures.get(e.rec?.ip)||{},[name,col]=KINDS[e.g.k],cc=/^[A-Za-z]{2}$/.test(f.country||'')?f.country:'';
+  return '<div><b>'+escapeHtml(f.name||name)+'</b></div>'+(cc?'<div class="bo-geo"><img src="'+escapeHtml(flagPath+cc.toLowerCase())+'.svg" width="20" height="15" alt=""> '+escapeHtml(cc.toUpperCase())+'</div>':'')
+    +'<div><i style="background:'+col+'"></i>'+escapeHtml(i18n.format('{n} requests',{n:num(f.requests||1)}))+'</div>'+(f.blocked?'<div>'+escapeHtml(i18n.text('Blocked'))+'</div>':'');}
 function setTip(t,html){if(t.shown!==html){t.shown=html;t.innerHTML=html;}}
 // The tip follows the pointer; it also changes when a figure walks below a pointer that stands still
 function tips(el){
@@ -440,7 +450,7 @@ const style=document.createElement('style');style.textContent=`
 .bo-tip{position:absolute;z-index:5;pointer-events:none;background:#0B2D4F;color:#fff;font-size:12px;line-height:1.45;padding:7px 9px;border-radius:7px;box-shadow:0 4px 14px rgba(11,45,79,.25);max-width:260px}
 .bo-tip i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}.bo-tip b{font-variant-numeric:tabular-nums}
 .bo-stage{position:relative;height:360px;margin:6px 0 8px;overflow:hidden;border-radius:8px;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}.bo-stage.on{cursor:grab;touch-action:none;box-shadow:inset 0 0 0 1.5px #007F79}.bo-stage.drag{cursor:grabbing}.bo-stage:focus{outline:0}.bo-stage:focus-visible{outline:2px solid #007F79;outline-offset:1px}
-.bo-floor text{font-family:'Arial Black','Helvetica Neue',Impact,Arial,sans-serif;font-weight:900}
+.bo-geo{display:flex;align-items:center;gap:6px}.bo-floor text{font-family:'Arial Black','Helvetica Neue',Impact,Arial,sans-serif;font-weight:900}
 .bo-box .bo-stage svg.bo-floor,.bo-box .bo-stage svg.bo-face{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;overflow:visible;pointer-events:none}
 .bo-stage canvas,.bo-stage .bo-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .bo-hint{position:absolute;right:8px;bottom:6px;max-width:calc(100% - 16px);padding:2px 8px;border-radius:5px;background:rgba(255,255,255,.88);color:#52606d;font-size:11.5px;pointer-events:none}.bo-stage:not(.on) .bo-hint{opacity:0;transition:opacity .15s}.bo-stage:hover .bo-hint,.bo-stage:focus-visible .bo-hint{opacity:1}@media(hover:none){.bo-stage .bo-hint{opacity:1}}
@@ -462,7 +472,7 @@ function paint(){
   if(!STATE.orb){STATE.orb=orbStage();tips(STATE.orb.el);}
   STATE.orb.set(data.site||'',total,groups,(data.site||'')+': '+groups.map(q=>i18n.text(KINDS[q.k][0])+' '+q.ips.length).join(', '));STATE.orb.mount(box.querySelector('.bo-slot'));
 }
-window.BotsOrbit={version:'0.7.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
+window.BotsOrbit={version:'0.8.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
   const first=!last;last={root,data};paint();
   if(first)new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(()=>{const w=last.root.querySelector('.bo-box')?.clientWidth;if(w&&w!==width)paint();},120);}).observe(root);
 }};

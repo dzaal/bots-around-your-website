@@ -1,3 +1,7 @@
+## 0.8.0 – 2026-12-24
+
+Point at a bot to see where it comes from.
+
 ## 0.7.0 – 2026-12-24
 
 Drag up and down to look from the side or straight from above.
