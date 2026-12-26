@@ -1,3 +1,7 @@
+## 1.3.0 – 2026-12-26
+
+The space bar pauses everything, so a bot in flight can be pointed at.
+
 ## 1.2.0 – 2026-12-26
 
 A server in 3D stands behind the monitor; its lights flash when somebody arrives. Recorded sounds, three of each, picked at random. Who is inside walks slowly to the screen and the server and stays there.

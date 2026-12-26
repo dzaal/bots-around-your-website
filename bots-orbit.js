@@ -1,4 +1,4 @@
-/* Bots around your website 1.2.0: 3D, a server with lights, recorded sounds, everyone walks up to it
+/* Bots around your website 1.3.0: 3D, the space bar pauses everything
    https://github.com/dzaal/bots-around-your-website · MIT License · Copyright (c) 2026 Dirk Zaal
    BotsOrbit.draw(element, data) draws it; call it again with new data and the figures come and go. */
 (function(){'use strict';
@@ -429,10 +429,10 @@ function orbStage(){
     horn.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/>'+(on?'<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>':'<path d="M17 9.5l5 5M22 9.5l-5 5"/>')+'</svg>'+(on?'':'<span>'+escapeHtml(t)+'</span>');
   }
   sound.tell(speaker);
-  horn.addEventListener('click',e=>{e.stopPropagation();sound.set(!sound.live);speaker();if(sound.on)setTimeout(()=>sound.crash(0,1.2),120);});
+  horn.addEventListener('click',e=>{e.stopPropagation();if(e.detail)horn.blur();sound.set(!sound.live);speaker();if(sound.on)setTimeout(()=>sound.crash(0,1.2),120);});
   for(const t of ['pointerdown','pointerup','dblclick','keydown'])horn.addEventListener(t,e=>{if(e.key!=='Escape')e.stopPropagation();});
   let big=1;
-  const S={el,engine:E,view,sound,look,rack,get angle(){return angle;},get tilt(){return tilt;},active:false,get busy(){return ptr.size>0||!!lift;}};
+  const S={el,engine:E,view,sound,look,rack,get angle(){return angle;},get tilt(){return tilt;},active:false,paused:false,get busy(){return ptr.size>0||!!lift;}};
   // A figure as a bitmap, drawn once by drawFigure per colour and size; until a sharper one is ready the previous one is used
   function sprite(e){
     const k=e.g.k,info=KINDS[k],off=!!e.rec?.off,key=k+(off?'!':''),need=E.scale*Math.max(E.G.front,big)*dpr,q=[1,1.5,2,3,4,6,8,12].find(v=>v>=need)||12;let s=sprites.get(key);
@@ -473,7 +473,7 @@ function orbStage(){
     if(Math.abs(goal.f-view.f)+Math.abs(goal.x-view.x)+Math.abs(goal.y-view.y)+Math.abs(goal.up-view.up)>.05){for(const q of ['f','x','y','up'])view[q]+=(goal[q]-view[q])*f;turning=true;}else Object.assign(view,goal);
     if(spin){spin.t+=dt;const u=Math.min(1,spin.t/spin.T);angle=spin.a+spin.d*(1-(1-u)*(1-u));if(spin.dp)tilt=spin.p+spin.dp*(1-(1-u)*(1-u));turning=true;if(u>=1){spin=null;angle%=2*Math.PI;}}
     if(turning){clamp(goal);clamp(view);}{const e=look();view.k=e.high0/e.high;}
-    if(!still.matches){settled='';E.step(dt);noises(dt);rack.step(dt);}else{const sig=JSON.stringify([E.G.W,[...E.groups.values()].map(g=>[g.key,g.target])]);if(sig!==settled){settled=sig;E.settle();}}
+    if(!still.matches){settled='';if(!S.paused){E.step(dt);noises(dt);rack.step(dt);}}else{const sig=JSON.stringify([E.G.W,[...E.groups.values()].map(g=>[g.key,g.target])]);if(sig!==settled){settled=sig;E.settle();}}
     if(mouse&&++ticks%12===0)under();
     draw();if(!still.matches||turning)raf=requestAnimationFrame(frame);
   }
@@ -528,7 +528,15 @@ function orbStage(){
     if(!dom||shots.has(dom)||!shotUrl)return;shots.set(dom,'');const im=new Image(),url=shotUrl;
     im.onload=()=>{if(im.naturalWidth<50)return;shots.set(dom,url);if(site[0]===dom){measure=true;kick();}};im.src=url;
   }
-  function label(){hint.textContent=i18n.text(S.active?(window.matchMedia('(hover:hover)').matches?'Scroll to zoom, drag to turn, right button for height, double-click to reset, Esc to stop':'Scroll to zoom, drag to turn, double-click to reset, Esc to stop'):'Drag to turn, click to zoom');}
+  function label(){hint.textContent=i18n.text(S.active?(window.matchMedia('(hover:hover)').matches?'Scroll to zoom, drag to turn, right button for height, double-click to reset, Esc to stop':'Scroll to zoom, drag to turn, double-click to reset, Esc to stop'):'Drag to turn, click to zoom')
+    +(still.matches||!window.matchMedia('(hover:hover)').matches?'':' · '+i18n.text(S.paused?'Paused, press space to go on':'Space to pause'));}
+  // Space: everything stands still, so a figure in flight can be pointed at. Turning and zooming go on
+  function pause(on){if(still.matches)return;S.paused=on;el.classList.toggle('paused',on);label();if(mouse)under();kick();}
+  document.addEventListener('keydown',e=>{
+    if(e.key!==' '||e.ctrlKey||e.metaKey||e.altKey||!el.isConnected||still.matches||!(mouse||S.active||S.paused||e.target===el))return;const t=e.target;
+    if(t.isContentEditable||t.matches?.('input,textarea,select')||t.matches?.('button,a,summary,[role=button]')&&t.matches(':focus-visible'))return;
+    e.preventDefault();e.stopPropagation();if(!e.repeat)pause(!S.paused);
+  },true);
   function activate(on){if(S.active===on)return;S.active=on;el.classList.toggle('on',on);label();if(!on)reset();}
   const point=e=>{const b=cv.getBoundingClientRect(),s=E.G.W/(b.width||1);return [(e.clientX-b.left)*s,(e.clientY-b.top)*s];};
   // The figure below the pointer: its address as a tip, its card in the legend; also when it walks away from a still pointer
@@ -557,7 +565,7 @@ function orbStage(){
   const front=()=>{const a=angle%(2*Math.PI);angle=a;turnBy(-(Math.abs(a)>Math.PI?a-Math.sign(a)*2*Math.PI:a),still.matches?.01:.6,-tilt);};
   el.addEventListener('dblclick',e=>{e.preventDefault();reset();front();});
   el.addEventListener('keydown',e=>{
-    if(!S.active){if(e.key==='Enter'||e.key===' '){e.preventDefault();activate(true);}return;}
+    if(!S.active){if(e.key==='Enter'){e.preventDefault();activate(true);}return;}
     const G=E.G,m={ArrowUp:-1,ArrowDown:1}[e.key],t={ArrowLeft:1,ArrowRight:-1}[e.key];
     if(t)turnBy(t*C.turn.key,still.matches?.01:.5);else if(m)turnBy(0,still.matches?.01:.3,tilted(tilt+m*.15)-tilt);else if(e.key==='+'||e.key==='=')zoomAt(G.W/2,G.H/2,1.3);else if(e.key==='-')zoomAt(G.W/2,G.H/2,1/1.3);else if(e.key==='PageUp'||e.key==='PageDown')raise(e.key==='PageUp'?30:-30,G.D-goal.f);else if(e.key==='0'){reset();front();}else return;e.preventDefault();
   });
@@ -642,7 +650,7 @@ const style=document.createElement('style');style.textContent=`
 .bo-box .bo-stage svg.bo-floor,.bo-box .bo-stage svg.bo-face{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;overflow:visible;pointer-events:none}
 .bo-sound{position:absolute;left:8px;bottom:6px;display:flex;align-items:center;justify-content:center;gap:6px;min-width:36px;height:36px;padding:0 8px;font-family:inherit;font-size:12px;font-weight:600;border:1px solid #cfd8e1;border-radius:8px;background:rgba(255,255,255,.92);color:#52606d;cursor:pointer}.bo-sound[hidden]{display:none}.bo-sound:hover,.bo-sound.on{color:#007F79;border-color:#007F79}.bo-sound:focus-visible{outline:2px solid #007F79;outline-offset:1px}
 .bo-stage canvas,.bo-stage .bo-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.bo-hint{position:absolute;right:8px;bottom:6px;max-width:calc(100% - 16px);padding:2px 8px;border-radius:5px;background:rgba(255,255,255,.88);color:#52606d;font-size:11.5px;pointer-events:none}.bo-stage:not(.on) .bo-hint{opacity:0;transition:opacity .15s}.bo-stage:hover .bo-hint,.bo-stage:focus-visible .bo-hint{opacity:1}@media(hover:none){.bo-stage .bo-hint{opacity:1}}
+.bo-hint{position:absolute;right:8px;bottom:6px;max-width:calc(100% - 16px);padding:2px 8px;border-radius:5px;background:rgba(255,255,255,.88);color:#52606d;font-size:11.5px;pointer-events:none}.bo-stage:not(.on) .bo-hint{opacity:0;transition:opacity .15s}.bo-stage:hover .bo-hint,.bo-stage:focus-visible .bo-hint,.bo-stage.paused .bo-hint{opacity:1}.bo-stage.paused .bo-hint{background:#0b2d4f;color:#fff}@media(hover:none){.bo-stage .bo-hint{opacity:1}}
 .bo-legend{display:block;width:100%;height:auto}
 .bo-box svg text.bo-c{font-size:17px;font-weight:700;fill:#0B2D4F}.bo-box svg text.bo-d{font-size:11.5px;font-weight:700;fill:#0B2D4F;paint-order:stroke;stroke:#fff;stroke-width:3px}
 .bo-box svg text.bo-n{font-size:11.5px;font-weight:600;fill:#334155}.bo-box svg text.bo-n.sm{font-size:10.5px}.bo-box svg text.bo-s{font-size:10.5px;fill:#6b7785}.bo-box svg text.bo-s.off{fill:#b32620;font-weight:600}.bo-box svg text.bo-v{font-size:13px;font-weight:700}
@@ -661,7 +669,7 @@ function paint(){
   if(!STATE.orb){STATE.orb=orbStage();tips(STATE.orb.el);}
   STATE.orb.set(data.site||'',total,groups,(data.site||'')+': '+groups.map(q=>i18n.text(KINDS[q.k][0])+' '+q.ips.length).join(', '));STATE.orb.mount(box.querySelector('.bo-slot'));
 }
-window.BotsOrbit={version:'1.2.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
+window.BotsOrbit={version:'1.3.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
   const first=!last;last={root,data};paint();
   if(first)new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(()=>{const w=last.root.querySelector('.bo-box')?.clientWidth;if(w&&w!==width)paint();},120);}).observe(root);
 }};
