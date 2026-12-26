@@ -1,4 +1,4 @@
-/* Bots around your website 1.4.0: 3D, every kind of good bot has its own face
+/* Bots around your website 1.5.0: 3D, figures answer when you point at them from close by
    https://github.com/dzaal/bots-around-your-website · MIT License · Copyright (c) 2026 Dirk Zaal
    BotsOrbit.draw(element, data) draws it; call it again with new data and the figures come and go. */
 (function(){'use strict';
@@ -34,7 +34,8 @@ const CONFIG={
   rack:{w:44,d:38,x:-44,y:-51,turn:24,share:.75,units:3,gap:1.4,round:6,bevel:1.5,dark:[4,24,45],light:[38,92,140],leds:['#19f03c','#23b4ff','#ffc414']},
   // The sounds are recordings (RECORDINGS), three of each, picked at random. A bad bot against the outer perimeter: loudness at the front of the
   // unzoomed picture, how fast it fades with the distance, the most, how many at once, how much the pitch differs
-  sound:{level:.072,fade:.7,most:.1,voices:10,vary:.06,disk:.0042},
+  // close: zoomed in this many times, crashes outside the picture start to fade, and are gone; from the first on a figure also answers when it is pointed at (loudness per recording)
+  sound:{close:[2.2,4],answer:{good:.1,visitor:.12,bad:.1},level:.072,fade:.7,most:.1,voices:10,vary:.06,disk:.0042},
   // The voices of good bots (every kind at its own pitch) and of visitors on arrival. Very soft from afar, louder when zoomed in. voices: at once,
   // gap: between two, chat: seconds between two who are already there
   talk:{level:.012,fade:1.05,most:.1,voices:5,gap:.09,chat:[.5,2.4],good:.42,visitor:1,pitch:{ai_training:.84,service:.9,ai_search:.95,search:1,seo:1.06,social:1.13,ai_user:1.21}},
@@ -275,7 +276,7 @@ function orbEngine(rnd=Math.random){
 // The sounds, inside the page (no sound files): crash() of a bad bot, talk() the tiny voice of a figure, disk() the ticking server. On, unless somebody switched it off; a browser
 // lets a page make sound only after the first click or key, anywhere on the page: live says whether it does. pan: -1 left, 1 right; near: 1 at the front of the unzoomed picture, less further away
 function orbSound(){
-  const C=CONFIG.sound,Ctx=window.AudioContext||window.webkitAudioContext;let a=null,out=null,echo=null,voices=0,talking=0,spoke=0,ticked=0,tapes=null,hiss=null,on=!!Ctx,told=()=>{};
+  const C=CONFIG.sound,Ctx=window.AudioContext||window.webkitAudioContext;let a=null,out=null,echo=null,voices=0,talking=0,spoke=0,ticked=0,answered=0,tapes=null,hiss=null,on=!!Ctx,told=()=>{};
   try{if(localStorage.getItem('bots_orbit_sound')==='0')on=false;}catch(e){}
   function open(){
     if(!a){
@@ -304,9 +305,15 @@ function orbSound(){
   for(const t of ['pointerdown','click','keydown'])document.addEventListener(t,e=>{if(on&&a?.state!=='running'&&!e.target.closest?.('.bo-sound'))open();},true);
   return {able:!!Ctx,get on(){return on;},get live(){return on&&a?.state==='running';},tell(f){told=f;},
     set(v){on=v&&!!Ctx;try{localStorage.setItem('bots_orbit_sound',on?'1':'0');}catch(e){}if(on)open();else if(a)a.suspend().catch(()=>{});},
-    crash(pan,near){
-      const level=Math.min(C.most,C.level*near**C.fade);if(!on||!a||a.state!=='running'||voices>=C.voices||level<.004)return;
+    // share: how much of it is left
+    crash(pan,near,share=1){
+      const level=share*Math.min(C.most,C.level*near**C.fade);if(!on||!a||a.state!=='running'||voices>=C.voices||level<.004)return;
       voices++;return play('bad',1+C.vary*(Math.random()*2-1),pan,level,Math.min(9000,1800+2600*near),()=>voices--);
+    },
+    // The answer of a figure that is pointed at from close by
+    answer(kind,pan){
+      if(!on||!a||a.state!=='running'||a.currentTime-answered<.12)return;answered=a.currentTime;const what=kind==='visitors'?'visitor':CONFIG.talk.pitch[kind]?'good':'bad';
+      return play(what,(CONFIG.talk.pitch[kind]||1)*(.94+.12*Math.random()),pan,C.answer[what],12000,()=>{});
     },
     // kind: a key of KINDS
     talk(kind,pan,near){
@@ -412,10 +419,12 @@ function orbStage(){
     plane(face,u,Y,h);
   }
   // Everything since the last frame, heard from where the scene is seen: further away is less loud, zooming in brings it closer
-  let chat=0;
+  let chat=0,told=null;
+  // 0: not close, 1: so close that only what is in the picture is heard
+  const close=()=>Math.max(0,Math.min(1,(view.k-C.sound.close[0])/(C.sound.close[1]-C.sound.close[0])));
   function noises(dt){
     const G=E.G,eye=look(),hear=(gx,gy)=>{const [x,y,z]=orbProject(G,gx,gy,eye);return orbHear(G,x,y,z);},talk=(e,at)=>sound.talk(e.g.k,at.pan,at.near);
-    for(const c of E.arcs){if(c.heard)continue;c.heard=true;rack.hit(2);if(!sound.live)continue;const at=hear(G.R*Math.cos(c.a),G.R*Math.sin(c.a));sound.crash(at.pan,at.near);}
+    for(const c of E.arcs){if(c.heard)continue;c.heard=true;rack.hit(2);if(!sound.live)continue;const gx=G.R*Math.cos(c.a),gy=G.R*Math.sin(c.a),at=hear(gx,gy),[x,y,,ok]=orbProject(G,gx,gy,eye),shown=ok&&x>=0&&x<=G.W&&y>=0&&y<=G.H;sound.crash(at.pan,at.near,shown?1:1-close());}
     // On arrival: a voice, and the server gets to work
     for(const e of E.live){if(e.said||e.bad||e.state!=='DWELLING')continue;e.said=true;rack.hit();if(!sound.live)continue;talk(e,hear(e.x,e.y));const at=hear(...rack.place(G));sound.disk(at.pan,at.near);}
     // Now and then a good bot that is there says something: of a few the closest, so those you zoom in on
@@ -543,6 +552,7 @@ function orbStage(){
   function under(){
     const h=mouse&&!ptr.size?E.at(mouse[0],mouse[1],look()):null;
     if(h){el.dataset.tip=orbitTip(h);}else if(el.dataset.tip){delete el.dataset.tip;const t=document.getElementById('bo-tip');if(t)t.hidden=true;}
+    if(h!==told){told=h;if(h&&view.k>=C.sound.close[0])sound.answer(h.g.k,mouse[0]/E.G.W*2-1);}
     orbitLight(h?h.g.k:'',true);
   }
   const gap=()=>{const [a,b]=[...ptr.values()];return [(a[0]+b[0])/2,(a[1]+b[1])/2,Math.hypot(a[0]-b[0],a[1]-b[1])||1];};
@@ -685,7 +695,7 @@ function paint(){
   if(!STATE.orb){STATE.orb=orbStage();tips(STATE.orb.el);}
   STATE.orb.set(data.site||'',total,groups,(data.site||'')+': '+groups.map(q=>i18n.text(KINDS[q.k][0])+' '+q.ips.length).join(', '));STATE.orb.mount(box.querySelector('.bo-slot'));
 }
-window.BotsOrbit={version:'1.4.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
+window.BotsOrbit={version:'1.5.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
   const first=!last;last={root,data};paint();
   if(first)new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(()=>{const w=last.root.querySelector('.bo-box')?.clientWidth;if(w&&w!==width)paint();},120);}).observe(root);
 }};

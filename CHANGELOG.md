@@ -1,3 +1,7 @@
+## 1.5.0 – 2026-12-26
+
+From close by a figure answers when you point at it, and crashes outside the picture fade away.
+
 ## 1.4.0 – 2026-12-26
 
 Every kind of good bot has its own face: a magnifying glass, a spark, a headset, a graduation cap, a chart, hearts and a heartbeat.
