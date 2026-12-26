@@ -1,3 +1,7 @@
+## 1.6.0 – 2026-12-26
+
+Point at the mark a bad bot leaves on the outer circle to see who it was. The mark stays as long as you point at it.
+
 ## 1.5.0 – 2026-12-26
 
 From close by a figure answers when you point at it, and crashes outside the picture fade away.

@@ -1,4 +1,4 @@
-/* Bots around your website 1.5.0: 3D, figures answer when you point at them from close by
+/* Bots around your website 1.6.0: 3D, point at the mark of a stopped bot to see who it was
    https://github.com/dzaal/bots-around-your-website · MIT License · Copyright (c) 2026 Dirk Zaal
    BotsOrbit.draw(element, data) draws it; call it again with new data and the figures come and go. */
 (function(){'use strict';
@@ -161,7 +161,7 @@ function orbEngine(rnd=Math.random){
       if(e.state==='APPROACHING'){
         const s=Math.min(e.len,e.v*e.t);e.x=e.ax+e.ux*s;e.y=e.ay+e.uy*s;e.vx=e.ux*e.v;e.vy=e.uy*e.v;
         // The frame of the impact shows the figure exactly at the perimeter; the rebound starts from there
-        if(s>=e.len){e.state='IMPACT';e.t=0;e.hx=e.x;e.hy=e.y;e.vx=e.vy=0;arcs.push({a:e.from,t:0});}
+        if(s>=e.len){e.state='IMPACT';e.t=0;e.hx=e.x;e.hy=e.y;e.vx=e.vy=0;arcs.push({a:e.from,t:0,g:e.g,rec:e.rec,hold:false});}
         return;
       }
       const T=C.bad.rebound,u=Math.min(1,e.t/T),back=e.v*T/2*(1-(1-u)*(1-u));
@@ -260,7 +260,7 @@ function orbEngine(rnd=Math.random){
       if(!G||!(dt>0))return;clock+=dt;scale+=(crowded()-scale)*Math.min(1,dt*1.5);
       populate(dt);for(const e of live)move(e,dt);crowd(dt);
       for(let i=live.length-1;i>=0;i--)if(live[i].state==='REMOVED')drop(i);
-      for(let i=arcs.length-1;i>=0;i--)if((arcs[i].t+=dt)>=C.arc.seconds)arcs.splice(i,1);
+      for(let i=arcs.length-1;i>=0;i--){const c=arcs[i];if(c.hold)c.t=Math.min(c.t,C.arc.seconds*.3);else if((c.t+=dt)>=C.arc.seconds)arcs.splice(i,1);}
     },
     // Reduced motion: everyone at their place, bad bots against the outer perimeter, nothing moves
     settle(){
@@ -270,7 +270,13 @@ function orbEngine(rnd=Math.random){
     // How much of a figure is visible: it appears and disappears in the distance
     shown:e=>e.state==='SPAWNING'?0:e.alpha*Math.max(0,Math.min(1,(G.far-Math.hypot(e.x,e.y))/(G.R*.3))),
     // The figure at a point of the picture as it is seen now: the one in front
-    at(x,y,eye){let best=null,top=0;for(const e of live){if(e.state==='SPAWNING')continue;const [px,py,z,ok]=orbProject(G,e.x,e.y,eye),r=radius()*z;if(ok&&z>top&&Math.hypot(px-x,py-r*C.figure.lift*orbSlope(G,eye,py).up-y)<r+3){top=z;best=e;}}return best;}
+    at(x,y,eye){let best=null,top=0;for(const e of live){if(e.state==='SPAWNING')continue;const [px,py,z,ok]=orbProject(G,e.x,e.y,eye),r=radius()*z;if(ok&&z>top&&Math.hypot(px-x,py-r*C.figure.lift*orbSlope(G,eye,py).up-y)<r+3){top=z;best=e;}}return best;},
+    // The mark of a bad bot on the outer perimeter at a point of the picture: it stands for the bot that hit it there
+    mark(x,y,eye){
+      let best=null,near=Infinity;const h=C.arc.length/2/G.R;
+      for(const c of arcs){let p=null;for(let i=-6;i<=6;i++){const a=c.a+h*i/6,q=orbProject(G,G.R*Math.cos(a),G.R*Math.sin(a),eye);if(!q[3]){p=null;continue;}
+        if(p){const dx=q[0]-p[0],dy=q[1]-p[1],u=Math.max(0,Math.min(1,((x-p[0])*dx+(y-p[1])*dy)/(dx*dx+dy*dy||1))),d=Math.hypot(p[0]+u*dx-x,p[1]+u*dy-y);if(d<near&&d<Math.max(8,C.arc.width*q[2]*.8+3)){near=d;best=c;}}p=q;}}
+      return best;}
   };
 }
 // The sounds, inside the page (no sound files): crash() of a bad bot, talk() the tiny voice of a figure, disk() the ticking server. On, unless somebody switched it off; a browser
@@ -550,7 +556,8 @@ function orbStage(){
   const point=e=>{const b=cv.getBoundingClientRect(),s=E.G.W/(b.width||1);return [(e.clientX-b.left)*s,(e.clientY-b.top)*s];};
   // The figure below the pointer: its address as a tip, its card in the legend; also when it walks away from a still pointer
   function under(){
-    const h=mouse&&!ptr.size?E.at(mouse[0],mouse[1],look()):null;
+    // Or the mark a bad bot left on the outer perimeter: it stays as long as it is pointed at
+    const over=mouse&&!ptr.size&&E.G,h=over?E.at(mouse[0],mouse[1],look())||E.mark(mouse[0],mouse[1],look()):null;for(const c of E.arcs)c.hold=c===h;
     if(h){el.dataset.tip=orbitTip(h);}else if(el.dataset.tip){delete el.dataset.tip;const t=document.getElementById('bo-tip');if(t)t.hidden=true;}
     if(h!==told){told=h;if(h&&view.k>=C.sound.close[0])sound.answer(h.g.k,mouse[0]/E.G.W*2-1);}
     orbitLight(h?h.g.k:'',true);
@@ -695,7 +702,7 @@ function paint(){
   if(!STATE.orb){STATE.orb=orbStage();tips(STATE.orb.el);}
   STATE.orb.set(data.site||'',total,groups,(data.site||'')+': '+groups.map(q=>i18n.text(KINDS[q.k][0])+' '+q.ips.length).join(', '));STATE.orb.mount(box.querySelector('.bo-slot'));
 }
-window.BotsOrbit={version:'1.5.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
+window.BotsOrbit={version:'1.6.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
   const first=!last;last={root,data};paint();
   if(first)new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(()=>{const w=last.root.querySelector('.bo-box')?.clientWidth;if(w&&w!==width)paint();},120);}).observe(root);
 }};
