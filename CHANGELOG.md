@@ -1,3 +1,7 @@
+## 0.10.0 – 2026-12-26
+
+A crash is a low zoom-zap, bots beep and a visitor says a short oh on arrival.
+
 ## 0.9.0 – 2026-12-26
 
 Made with Web Audio, no sound files. Left is left, far away is softer and duller. Visitors and good bots stroll about and stay off the letters.

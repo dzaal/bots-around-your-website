@@ -1,4 +1,4 @@
-/* Bots around your website 0.9.0: 3D, stereo sound of every crash, figures stroll about
+/* Bots around your website 0.10.0: 3D, zoom-zap crashes and a tiny voice for every kind
    https://github.com/dzaal/bots-around-your-website · MIT License · Copyright (c) 2026 Dirk Zaal
    BotsOrbit.draw(element, data) draws it; call it again with new data and the figures come and go. */
 (function(){'use strict';
@@ -30,8 +30,12 @@ const CONFIG={
   crowd:{space:1.9,look:80,sway:.32,wave:5,foresee:.25,turn:7,calm:4,separation:110,aside:34,cohesion:3,spring:.8,edge:60,maxSpeed:24,hurry:75,touch:1.06,shove:260},
   drift:{size:[3,8],period:[9,19]},
   roam:{speed:[7,17],turn:1.1,rest:[0,5],walk:[3,11],lead:16}, // who stays strolls about: speed, how fast it changes direction (radians per second), seconds of standing still and of walking, how far its aim may be ahead
-  // The sound of a bad bot against the outer perimeter: loudness at the front of the unzoomed picture, how fast it fades with the distance, notes in Hz
-  sound:{level:.2,fade:1.35,most:.85,voices:10,notes:[98,110,130.8,146.8,164.8,196]},
+  // The sound of a bad bot against the outer perimeter: loudness at the front of the unzoomed picture, how fast it fades with the distance, pitch in Hz, seconds
+  sound:{level:.125,fade:.7,most:.17,voices:10,pitch:[90,118],long:[.3,.42]},
+  // The tiny voices: every kind of bot has its own notes in Hz, as on a virtual pet: friends go up, bad ones go down. A visitor says a short, low
+  // "oh" on arrival. Very soft from afar, louder when zoomed in. voices: at once, gap: between two, chat: seconds between two who are already there
+  talk:{level:.022,fade:1.05,most:.13,voices:5,gap:.09,chat:[.5,2.4],note:.042,person:[105,190],notes:{ai_training:[1568,1760,2349],service:[1760,1760,2637],ai_search:[2093,2637,3136],search:[2349,3136],
+    seo:[2637,2349,3136],social:[3136,3951,3136],ai_user:[3520,2794,4186],password_guessers:[932,740],tool:[1047,784,740],headless:[1175,831],imitation:[1245,1175,880],library:[1397,988],empty:[880,622],other:[1319,1047]}},
   turn:{stop:1.2,max:7,key:.35,low:.12,high:1.45,tilt:.006},// low, high: how far it tilts, radians; tilt: per pixel; a release lets the scene turn on and slow down to nothing (easeOutQuad) in stop seconds
   zoom:{max:6,wheel:.0016,ease:13,click:5}};
 // The perimeters are circles on the ground, seen in perspective. Ground: 0,0 is the website, y points to the viewer of the first
@@ -101,7 +105,7 @@ function orbEngine(rnd=Math.random){
   // Everyone starts and ends at the same distance, where nothing is visible yet: so it fits every angle the scene is seen from
   function spawn(g){
     const e=pool.pop()||{},a=angle(g);
-    e.g=g;e.bad=g.bad;e.rec=record(g);e.state='SPAWNING';e.t=0;e.alpha=1;e.vx=e.vy=0;e.tries=0;e.side=rnd()<.5?1:-1;aim(e,a,G.far);
+    e.g=g;e.bad=g.bad;e.rec=record(g);e.state='SPAWNING';e.t=0;e.alpha=1;e.vx=e.vy=0;e.tries=0;e.said=false;e.side=rnd()<.5?1:-1;aim(e,a,G.far);
     if(g.bad){e.v=between(C.bad.speed);e.wait=between(C.bad.wait);}
     else{
       e.v=between(C.good.speed);e.wait=between(C.good.wait);e.dwell=between(C.good.dwell);[e.dx,e.dy]=place(g);e.long=Math.hypot(e.dx-e.x,e.dy-e.y)/e.v*1.6+3;
@@ -258,31 +262,55 @@ function orbEngine(rnd=Math.random){
     at(x,y,eye){let best=null,top=0;for(const e of live){if(e.state==='SPAWNING')continue;const [px,py,z]=orbProject(G,e.x,e.y,eye),r=radius()*z;if(z>top&&Math.hypot(px-x,py-r*C.figure.lift*eye.up-y)<r+3){top=z;best=e;}}return best;}
   };
 }
-// The sound of a crash: a soft low drum with a glassy ring, made here (no sound file). Off until somebody switches it on; a browser
-// lets a page make sound only after a click or a key. pan: -1 left, 1 right; near: 1 at the front of the unzoomed picture, less further away
+// The sounds, all made here (no sound files): crash() is a soft low zoom-zap, talk() the tiny voice of a figure. On, unless somebody switched it off; a browser
+// lets a page make sound only after the first click or key, anywhere on the page: live says whether it does. pan: -1 left, 1 right; near: 1 at the front of the unzoomed picture, less further away
 function orbSound(){
-  const C=CONFIG.sound,Ctx=window.AudioContext||window.webkitAudioContext;let a=null,out=null,echo=null,voices=0,on=false;
-  try{on=!!Ctx&&localStorage.getItem('bots_orbit_sound')==='1';}catch(e){}
+  const C=CONFIG.sound,Ctx=window.AudioContext||window.webkitAudioContext;let a=null,out=null,echo=null,voices=0,talking=0,spoke=0,on=!!Ctx,told=()=>{};
+  try{if(localStorage.getItem('bots_orbit_sound')==='0')on=false;}catch(e){}
   function open(){
     if(!a){
-      a=new Ctx();const press=a.createDynamicsCompressor();press.threshold.value=-14;press.ratio.value=6;press.connect(a.destination);out=a.createGain();out.connect(press);
-      // The room: a second of fading noise
-      const n=Math.round(a.sampleRate*1.1),b=a.createBuffer(2,n,a.sampleRate);for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n)**3.5;}
-      echo=a.createConvolver();echo.buffer=b;const wet=a.createGain();wet.gain.value=.22;echo.connect(wet);wet.connect(out);
+      a=new Ctx();a.onstatechange=()=>told();const press=a.createDynamicsCompressor();press.threshold.value=-14;press.ratio.value=6;press.connect(a.destination);out=a.createGain();out.connect(press);
+      // The room: fading noise that gets duller, as from walls
+      const n=Math.round(a.sampleRate*.7),b=a.createBuffer(2,n,a.sampleRate);for(let c=0;c<2;c++){const d=b.getChannelData(c);let y=0;for(let i=0;i<n;i++){y+=(Math.random()*2-1-y)*(.05+.3*(1-i/n)**3);d[i]=y*(1-i/n)**3;}}
+      echo=a.createConvolver();echo.buffer=b;const wet=a.createGain();wet.gain.value=.12;echo.connect(wet);wet.connect(out);
     }
     if(a.state==='suspended')a.resume().catch(()=>{});
   }
-  for(const t of ['pointerdown','keydown'])document.addEventListener(t,()=>{if(on)open();},true);
-  return {able:!!Ctx,get on(){return on;},
+  // A place in the room: [where the sound goes in, its last part]. Far away is less loud and also duller
+  function spot(pan,level,cut){
+    const bus=a.createGain(),dull=a.createBiquadFilter(),side=a.createStereoPanner?a.createStereoPanner():null;bus.gain.value=level;dull.type='lowpass';dull.frequency.value=cut;bus.connect(dull);
+    let end=dull;if(side){side.pan.value=Math.max(-1,Math.min(1,pan));dull.connect(side);end=side;}end.connect(out);end.connect(echo);return [bus,end];
+  }
+  // The loudspeaker itself decides in its own click
+  for(const t of ['pointerdown','click','keydown'])document.addEventListener(t,e=>{if(on&&a?.state!=='running'&&!e.target.closest?.('.bo-sound'))open();},true);
+  return {able:!!Ctx,get on(){return on;},get live(){return on&&a?.state==='running';},tell(f){told=f;},
     set(v){on=v&&!!Ctx;try{localStorage.setItem('bots_orbit_sound',on?'1':'0');}catch(e){}if(on)open();else if(a)a.suspend().catch(()=>{});},
     crash(pan,near){
       const level=Math.min(C.most,C.level*near**C.fade);if(!on||!a||a.state!=='running'||voices>=C.voices||level<.004)return;
-      const t=a.currentTime+.005,f=C.notes[Math.floor(Math.random()*C.notes.length)],bus=a.createGain(),dull=a.createBiquadFilter(),side=a.createStereoPanner?a.createStereoPanner():null;
-      // Far away is less loud and also duller
-      bus.gain.value=level;dull.type='lowpass';dull.frequency.value=Math.min(9000,900+2100*near);bus.connect(dull);let end=dull;if(side){side.pan.value=Math.max(-1,Math.min(1,pan));dull.connect(side);end=side;}end.connect(out);end.connect(echo);
-      const tone=(type,from,to,slide,vol,long)=>{const o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.setValueAtTime(from,t);o.frequency.exponentialRampToValueAtTime(to,t+slide);
-        g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.006);g.gain.exponentialRampToValueAtTime(.0008,t+long);o.connect(g);g.connect(bus);o.start(t);o.stop(t+long+.02);return o;};
-      const last=tone('sine',f*2.6,f*.62,.16,.9,.5);tone('triangle',f*4,f*3.97,.4,.16,.42);tone('sine',f*8.04,f*7.9,.5,.07,.65).onended=()=>{voices--;end.disconnect();};voices++;return last;
+      const t=a.currentTime+.005,f=C.pitch[0]+(C.pitch[1]-C.pitch[0])*Math.random(),[bus,end]=spot(pan,level,Math.min(4500,900+1500*near));
+      // Zoom-zap: two low saws a little out of tune dive down through a filter that closes with them (zoom) and end in a short flick (zap)
+      const long=C.long[0]+(C.long[1]-C.long[0])*Math.random(),zap=t+long*.62,band=a.createBiquadFilter(),g=a.createGain();band.type='lowpass';band.Q.value=5;
+      band.frequency.setValueAtTime(f*2.5,t);band.frequency.exponentialRampToValueAtTime(f*8,t+long*.18);band.frequency.exponentialRampToValueAtTime(f*1.6,zap);band.frequency.exponentialRampToValueAtTime(f*7,zap+.018);band.frequency.exponentialRampToValueAtTime(f*1.2,t+long);
+      g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.42,t+.018);g.gain.exponentialRampToValueAtTime(.16,zap);g.gain.linearRampToValueAtTime(.36,zap+.012);g.gain.exponentialRampToValueAtTime(.001,t+long);band.connect(g);g.connect(bus);
+      let last=null;for(const [type,tune] of [['sawtooth',1],['sawtooth',1.012],['sine',.5]]){const o=a.createOscillator();o.type=type;o.frequency.setValueAtTime(f*1.9*tune,t);o.frequency.exponentialRampToValueAtTime(f*.72*tune,zap);o.frequency.setValueAtTime(f*1.5*tune,zap+.004);o.frequency.exponentialRampToValueAtTime(f*.5*tune,t+long);o.connect(band);o.start(t);o.stop(t+long+.01);last=o;}
+      last.onended=()=>{voices--;setTimeout(()=>end.disconnect(),100);};voices++;return last;
+    },
+    // kind: a key of KINDS
+    talk(kind,pan,near){
+      const V=CONFIG.talk,level=Math.min(V.most,V.level*near**V.fade);if(!on||!a||a.state!=='running'||talking>=V.voices||level<.002||a.currentTime-spoke<V.gap)return;spoke=a.currentTime;
+      const t=a.currentTime+.005,[bus,end]=spot(pan,level,Math.min(9000,2600+2600*near)),g=a.createGain(),o=a.createOscillator();g.gain.setValueAtTime(0,t);let stop=t;
+      if(kind==='visitors'){
+        // A buzzing throat through the two resonances of a mouth that closes: oh, or a rising hm?
+        const long=.13+.09*Math.random(),f=V.person[0]+(V.person[1]-V.person[0])*Math.random(),up=Math.random()<.4?1.22:.84;stop=t+long;
+        o.type='sawtooth';o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f*up,stop);
+        for(const [from,to,q,loud] of [[560,390,5,2.6],[1050,760,7,1.3]]){const b=a.createBiquadFilter(),l=a.createGain();b.type='bandpass';b.Q.value=q;b.frequency.setValueAtTime(from,t);b.frequency.exponentialRampToValueAtTime(to,stop);l.gain.value=loud;o.connect(b);b.connect(l);l.connect(g);}
+        g.gain.linearRampToValueAtTime(1,t+.03);g.gain.setValueAtTime(1,t+long*.45);g.gain.linearRampToValueAtTime(0,stop);
+      }else{
+        // Short notes of a small loudspeaker: a square wave, never two bots exactly the same
+        const own=.985+.03*Math.random();o.type='square';o.connect(g);
+        for(const f of V.notes[kind]||V.notes.other){o.frequency.setValueAtTime(f*own,stop);g.gain.setValueAtTime(0,stop);g.gain.linearRampToValueAtTime(.5,stop+.004);g.gain.setValueAtTime(.5,stop+V.note*.6);g.gain.linearRampToValueAtTime(0,stop+V.note);stop+=V.note+.012;}
+      }
+      g.connect(bus);o.onended=()=>{talking--;setTimeout(()=>end.disconnect(),100);};talking++;o.start(t);o.stop(stop+.01);return o;
     }};
 }
 // The picture: one element that lives as long as the page and moves into the card after every redraw of the overview
@@ -325,17 +353,25 @@ function orbStage(){
     const u=[m/N,0,-m*FW/2],w=[0,-1/N,FH],Y=w.map((v,i)=>-v*ct-(i===2?d*st:0)),h=w.map((v,i)=>v*st-(i===2?d*ct:0));
     plane(face,u,Y,h);
   }
-  // Every crash since the last frame, heard from where the scene is seen: further away is less loud, zooming in brings it closer
-  function crashes(){
-    const G=E.G,eye=orbEye(G,angle,tilt);for(const c of E.arcs){if(c.heard)continue;c.heard=true;if(!sound.on)continue;
-      const [x,y,z]=orbProject(G,G.R*Math.cos(c.a),G.R*Math.sin(c.a),eye),at=orbHear(G,x*view.k+view.x,y*view.k+view.y,z*view.k);sound.crash(at.pan,at.near);}
+  // Everything since the last frame, heard from where the scene is seen: further away is less loud, zooming in brings it closer
+  let chat=0;
+  function noises(dt){
+    const G=E.G,eye=orbEye(G,angle,tilt),hear=(gx,gy)=>{const [x,y,z]=orbProject(G,gx,gy,eye);return orbHear(G,x*view.k+view.x,y*view.k+view.y,z*view.k);},talk=(e,at)=>sound.talk(e.g.k,at.pan,at.near);
+    for(const c of E.arcs){if(c.heard)continue;c.heard=true;if(!sound.live)continue;const at=hear(G.R*Math.cos(c.a),G.R*Math.sin(c.a));sound.crash(at.pan,at.near);}
+    // On arrival; a bad bot just before it hits the perimeter
+    for(const e of E.live){if(e.said||(e.bad?e.state!=='APPROACHING'||e.v*e.t<e.len*.6:e.state!=='DWELLING'))continue;e.said=true;if(sound.live)talk(e,hear(e.x,e.y));}
+    // Now and then a good bot that is there says something: of a few the closest, so those you zoom in on
+    if(!sound.live||(chat-=dt)>0)return;chat=C.talk.chat[0]+(C.talk.chat[1]-C.talk.chat[0])*Math.random();let best=null,at=null;
+    for(let i=0;i<8&&E.live.length;i++){const e=E.live[Math.floor(Math.random()*E.live.length)];if(e.bad||e.g.k==='visitors'||e.state!=='DWELLING')continue;const h=hear(e.x,e.y);if(!at||h.near>at.near){best=e;at=h;}}
+    if(best)talk(best,at);
   }
   const sound=orbSound();horn.hidden=!sound.able||still.matches;
   function speaker(){
-    const t=i18n.text(sound.on?'Sound off':'Sound on');horn.title=t;horn.setAttribute('aria-label',t);horn.classList.toggle('on',sound.on);
-    horn.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/>'+(sound.on?'<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>':'<path d="M17 9.5l5 5M22 9.5l-5 5"/>')+'</svg>';
+    const on=sound.live,t=i18n.text(on?'Sound off':'Sound on');horn.title=t;horn.setAttribute('aria-label',t);horn.classList.toggle('on',on);
+    horn.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/>'+(on?'<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>':'<path d="M17 9.5l5 5M22 9.5l-5 5"/>')+'</svg>'+(on?'':'<span>'+escapeHtml(t)+'</span>');
   }
-  horn.addEventListener('click',e=>{e.stopPropagation();sound.set(!sound.on);speaker();if(sound.on)setTimeout(()=>sound.crash(0,1.2),120);});
+  sound.tell(speaker);
+  horn.addEventListener('click',e=>{e.stopPropagation();sound.set(!sound.live);speaker();if(sound.on)setTimeout(()=>sound.crash(0,1.2),120);});
   for(const t of ['pointerdown','pointerup','dblclick','keydown'])horn.addEventListener(t,e=>{if(e.key!=='Escape')e.stopPropagation();});
   const S={el,engine:E,view,sound,get angle(){return angle;},get tilt(){return tilt;},active:false,get busy(){return ptr.size>0;}};
   // A figure as a bitmap, drawn once by drawFigure per colour and size; until a sharper one is ready the previous one is used
@@ -377,7 +413,7 @@ function orbStage(){
     if(Math.abs(goal.k-view.k)+Math.abs(goal.x-view.x)/99+Math.abs(goal.y-view.y)/99>.001){for(const q of ['k','x','y'])view[q]+=(goal[q]-view[q])*f;turning=true;}else Object.assign(view,goal);
     if(spin){spin.t+=dt;const u=Math.min(1,spin.t/spin.T);angle=spin.a+spin.d*(1-(1-u)*(1-u));if(spin.dp)tilt=spin.p+spin.dp*(1-(1-u)*(1-u));turning=true;if(u>=1){spin=null;angle%=2*Math.PI;}}
     const t='translate('+view.x.toFixed(2)+' '+view.y.toFixed(2)+') scale('+view.k.toFixed(4)+')';if(world.getAttribute('transform')!==t)world.setAttribute('transform',t);
-    if(!still.matches){settled='';E.step(dt);crashes();}else{const sig=JSON.stringify([E.G.W,[...E.groups.values()].map(g=>[g.key,g.target])]);if(sig!==settled){settled=sig;E.settle();}}
+    if(!still.matches){settled='';E.step(dt);noises(dt);}else{const sig=JSON.stringify([E.G.W,[...E.groups.values()].map(g=>[g.key,g.target])]);if(sig!==settled){settled=sig;E.settle();}}
     if(mouse&&++ticks%12===0)under();
     draw();if(!still.matches||turning)raf=requestAnimationFrame(frame);
   }
@@ -517,7 +553,7 @@ const style=document.createElement('style');style.textContent=`
 .bo-stage{position:relative;height:360px;margin:6px 0 8px;overflow:hidden;border-radius:8px;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}.bo-stage.on{cursor:grab;touch-action:none;box-shadow:inset 0 0 0 1.5px #007F79}.bo-stage.drag{cursor:grabbing}.bo-stage:focus{outline:0}.bo-stage:focus-visible{outline:2px solid #007F79;outline-offset:1px}
 .bo-geo{display:flex;align-items:center;gap:6px}.bo-floor text{font-family:'Arial Black','Helvetica Neue',Impact,Arial,sans-serif;font-weight:900}
 .bo-box .bo-stage svg.bo-floor,.bo-box .bo-stage svg.bo-face{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;overflow:visible;pointer-events:none}
-.bo-sound{position:absolute;left:8px;bottom:6px;display:flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:1px solid #cfd8e1;border-radius:8px;background:rgba(255,255,255,.92);color:#52606d;cursor:pointer}.bo-sound[hidden]{display:none}.bo-sound:hover,.bo-sound.on{color:#007F79;border-color:#007F79}.bo-sound:focus-visible{outline:2px solid #007F79;outline-offset:1px}
+.bo-sound{position:absolute;left:8px;bottom:6px;display:flex;align-items:center;justify-content:center;gap:6px;min-width:36px;height:36px;padding:0 8px;font-family:inherit;font-size:12px;font-weight:600;border:1px solid #cfd8e1;border-radius:8px;background:rgba(255,255,255,.92);color:#52606d;cursor:pointer}.bo-sound[hidden]{display:none}.bo-sound:hover,.bo-sound.on{color:#007F79;border-color:#007F79}.bo-sound:focus-visible{outline:2px solid #007F79;outline-offset:1px}
 .bo-stage canvas,.bo-stage .bo-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .bo-hint{position:absolute;right:8px;bottom:6px;max-width:calc(100% - 16px);padding:2px 8px;border-radius:5px;background:rgba(255,255,255,.88);color:#52606d;font-size:11.5px;pointer-events:none}.bo-stage:not(.on) .bo-hint{opacity:0;transition:opacity .15s}.bo-stage:hover .bo-hint,.bo-stage:focus-visible .bo-hint{opacity:1}@media(hover:none){.bo-stage .bo-hint{opacity:1}}
 .bo-legend{display:block;width:100%;height:auto}
@@ -538,7 +574,7 @@ function paint(){
   if(!STATE.orb){STATE.orb=orbStage();tips(STATE.orb.el);}
   STATE.orb.set(data.site||'',total,groups,(data.site||'')+': '+groups.map(q=>i18n.text(KINDS[q.k][0])+' '+q.ips.length).join(', '));STATE.orb.mount(box.querySelector('.bo-slot'));
 }
-window.BotsOrbit={version:'0.9.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
+window.BotsOrbit={version:'0.10.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
   const first=!last;last={root,data};paint();
   if(first)new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(()=>{const w=last.root.querySelector('.bo-box')?.clientWidth;if(w&&w!==width)paint();},120);}).observe(root);
 }};

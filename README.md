@@ -2,9 +2,9 @@
 
 Every visitor and every bot on your website is a figure. Good bots and people come in, bad bots bounce off.
 
-![Version 0.9.0](docs/preview.png)
+![Version 0.10.0](docs/preview.png)
 
-Version 0.9.0: 3D with stereo sound, figures stroll about.
+Version 0.10.0: 3D, zoom-zap crashes and tiny voices.
 
 ```html
 <div id="orbit"></div>
