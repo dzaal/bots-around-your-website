@@ -1,6 +1,6 @@
 # Bots around your website
 
-Every visitor and every bot on your website is a small figure. People and good bots walk in, up to the screen and the server behind it, whose lights flash when somebody arrives. Bad bots fly at your website and bounce off with a zap. Zoom in and you walk between them, and hear them.
+Every visitor and every bot on your website is a small figure. People gather in front of the screen, good bots behind it at the server, whose lights flash when somebody arrives. Who lands on the wrong side waddles around to the right one, and nobody bumps into anybody. Bad bots fly at your website and bounce off with a zap. Zoom in and you walk between them, and hear them.
 
 ![The animation](docs/preview.webp)
 
@@ -18,9 +18,11 @@ I build server software. This picture began as a question about my own servers: 
 
 **Hunt them.** Once you can recognise the bad ones, you can stop them: show them a human check, or block them on the whole server.
 
-That became the Bot Blocker in RootPatrol. It had charts and tables, and they were right, but you could not *see* what was going on. So I drew it: your website in the middle, the good ones walking in, the bad ones hitting the wall. The first version was flat, with square heads. Then they got faces, a floor to walk on, a camera, and sound. Now they gather around a server with flashing lights.
+That became the Bot Blocker in RootPatrol. It had charts and tables, and they were right, but you could not *see* what was going on. So I drew it: your website in the middle, the good ones walking in, the bad ones hitting the wall. The first version was flat, with square heads. Then they got faces, a floor to walk on, a camera, and sound. Now the people watch the screen, and the good bots gather around a server with flashing lights.
 
 The hunting stays in RootPatrol. The picture is for everybody.
+
+How it works, from the walking to the camera, is in [HOW-IT-WORKS.md](HOW-IT-WORKS.md).
 
 ## Try it
 
@@ -68,7 +70,7 @@ Call `BotsOrbit.draw()` again with new data whenever you have it. Nothing restar
 | `figures` | One entry per visitor or bot. An empty list shows the empty stage |
 | `figures[].kind` | See below |
 | `figures[].requests` | Number of requests, 1 when left out |
-| `figures[].name`, `country` | Shown when you point at the figure. `country` is a two-letter code |
+| `figures[].name`, `country` | Shown when you point at the figure. `country` is a two-letter code; a visitor wears something from there |
 | `figures[].blocked` | `true`: gets a red cross, and bounces off whatever its kind |
 | `figures[].id` | Optional. A figure with the same `id` stays the same figure after an update |
 | `period`, `screenshot`, `total` | Optional: a line above the picture, an image on the monitor, the number on the monitor |

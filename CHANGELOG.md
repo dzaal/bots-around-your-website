@@ -1,3 +1,7 @@
+## 1.7.0 – 2026-12-27
+
+Visitors stand in front of the screen, good bots behind it at the server. Some land on the other side and waddle around the website to their place. Nobody touches anybody. Visitors have eyes and six voices, three male and three female, and wear something from their country, and a red light burns on the servers when a bad bot hits the circle. While you zoom with the wheel the pointer is a 3D arrow. How it all works is in HOW-IT-WORKS.md.
+
 ## 1.6.0 – 2026-12-26
 
 Point at the mark a bad bot leaves on the outer circle to see who it was. The mark stays as long as you point at it.

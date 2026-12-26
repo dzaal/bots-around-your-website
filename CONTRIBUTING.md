@@ -10,7 +10,7 @@ Ideas are welcome, from another sound to a completely different world.
 - What happens at a crash: sparks, a shield that lights up, a dent
 - Night mode
 - Bots that meet, talk or queue
-- Better sounds: nine short recordings, three each for good bots, visitors and crashes, are packed as text in `RECORDINGS`
+- Better sounds: twelve short recordings, six for visitors and three each for good bots and crashes, are packed as text in `RECORDINGS`
 - Labels in `classic-2d` that overlap when there are many kinds
 
 ## How

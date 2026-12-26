@@ -3,9 +3,9 @@
   "period": "A quiet night",
   "screenshot": "data/screenshot.svg",
   "figures": [
-    {"kind": "visitors", "requests": 20},
-    {"kind": "visitors", "requests": 5},
-    {"kind": "visitors", "requests": 8},
+    {"kind": "visitors", "country": "US", "requests": 20},
+    {"kind": "visitors", "country": "NL", "requests": 5},
+    {"kind": "visitors", "country": "DE", "requests": 8},
     {"kind": "search", "name": "Googlebot", "country": "US", "requests": 47},
     {"kind": "search", "name": "Bingbot", "country": "US", "requests": 1},
     {"kind": "search", "name": "DuckDuckBot", "country": "US", "requests": 1},
