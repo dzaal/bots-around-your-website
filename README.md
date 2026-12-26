@@ -2,9 +2,9 @@
 
 Every visitor and every bot on your website is a figure. Good bots and people come in, bad bots bounce off.
 
-![Version 0.12.0](docs/preview.png)
+![Version 1.0.0](docs/preview.png)
 
-Version 0.12.0: 3D, hamsters.
+Version 1.0.0: 3D, kittens.
 
 ```html
 <div id="orbit"></div>

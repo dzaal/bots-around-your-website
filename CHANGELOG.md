@@ -1,3 +1,7 @@
+## 1.0.0 – 2026-12-26
+
+0.2 seconds, every kind of good bot at its own height.
+
 ## 0.12.0 – 2026-12-26
 
 Every kind of good bot at its own height.

@@ -1,4 +1,4 @@
-/* Bots around your website 0.12.0: 3D, good bots squeak like a hamster
+/* Bots around your website 1.0.0: 3D, good bots meow like a kitten
    https://github.com/dzaal/bots-around-your-website · MIT License · Copyright (c) 2026 Dirk Zaal
    BotsOrbit.draw(element, data) draws it; call it again with new data and the figures come and go. */
 (function(){'use strict';
@@ -32,9 +32,9 @@ const CONFIG={
   roam:{speed:[7,17],turn:1.1,rest:[0,5],walk:[3,11],lead:16}, // who stays strolls about: speed, how fast it changes direction (radians per second), seconds of standing still and of walking, how far its aim may be ahead
   // The sound of a bad bot against the outer perimeter: loudness at the front of the unzoomed picture, how fast it fades with the distance, pitch in Hz, seconds
   sound:{level:.125,fade:.7,most:.17,voices:10,pitch:[90,118],long:[.3,.42]},
-  // The tiny voices. A good bot squeaks like a hamster, every kind at its own height (Hz); a bad one beeps down. A visitor says a short, low
+  // The tiny voices. A good bot meows like a kitten, every kind at its own height (Hz); a bad one beeps down. A visitor says a short, low
   // "oh" on arrival. Very soft from afar, louder when zoomed in. voices: at once, gap: between two, chat: seconds between two who are already there
-  talk:{level:.022,pet:.26,fade:1.05,most:.13,voices:5,gap:.09,chat:[.5,2.4],note:.042,person:[105,190],squeak:{ai_training:1750,service:1950,ai_search:2200,search:2450,seo:2750,social:3050,ai_user:3400},
+  talk:{level:.022,pet:.26,fade:1.05,most:.13,voices:5,gap:.09,chat:[.5,2.4],note:.042,person:[105,190],meow:{ai_training:640,service:710,ai_search:790,search:870,seo:960,social:1060,ai_user:1170},
     notes:{password_guessers:[932,740],tool:[1047,784,740],headless:[1175,831],imitation:[1245,1175,880],library:[1397,988],empty:[880,622],other:[1319,1047]}},
   turn:{stop:1.2,max:7,key:.35,low:.12,high:1.45,tilt:.006},// low, high: how far it tilts, radians; tilt: per pixel; a release lets the scene turn on and slow down to nothing (easeOutQuad) in stop seconds
   zoom:{max:6,near:.1,wheel:.0016,ease:9,click:5} /* the camera goes forward to what is below the pointer: max times lower, and never closer than near of its first distance */};
@@ -271,7 +271,7 @@ function orbEngine(rnd=Math.random){
 // The sounds, all made here (no sound files): crash() is a soft low zoom-zap, talk() the tiny voice of a figure. On, unless somebody switched it off; a browser
 // lets a page make sound only after the first click or key, anywhere on the page: live says whether it does. pan: -1 left, 1 right; near: 1 at the front of the unzoomed picture, less further away
 function orbSound(){
-  const C=CONFIG.sound,Ctx=window.AudioContext||window.webkitAudioContext;let a=null,out=null,echo=null,hiss=null,voices=0,talking=0,spoke=0,on=!!Ctx,told=()=>{};
+  const C=CONFIG.sound,Ctx=window.AudioContext||window.webkitAudioContext;let a=null,out=null,echo=null,voices=0,talking=0,spoke=0,on=!!Ctx,told=()=>{};
   try{if(localStorage.getItem('bots_orbit_sound')==='0')on=false;}catch(e){}
   function open(){
     if(!a){
@@ -311,18 +311,15 @@ function orbSound(){
         o.type='sawtooth';o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f*up,stop);
         for(const [from,to,q,loud] of [[560,390,5,2.6],[1050,760,7,1.3]]){const b=a.createBiquadFilter(),l=a.createGain();b.type='bandpass';b.Q.value=q;b.frequency.setValueAtTime(from,t);b.frequency.exponentialRampToValueAtTime(to,stop);l.gain.value=loud;o.connect(b);b.connect(l);l.connect(g);}
         g.gain.linearRampToValueAtTime(1,t+.03);g.gain.setValueAtTime(1,t+long*.45);g.gain.linearRampToValueAtTime(0,stop);
-      }else if(V.squeak[kind]){
-        // A hamster: one to three quick squeaks that jump up and fall, a throat that trembles a little, and breath
-        const own=V.squeak[kind]*(.93+.14*Math.random()),n=1+Math.floor(Math.random()*2.6),shake=a.createOscillator(),deep=a.createGain(),two=a.createOscillator(),soft=a.createGain(),air=a.createBufferSource(),mouth=a.createBiquadFilter(),puff=a.createGain();
-        if(!hiss){hiss=a.createBuffer(1,a.sampleRate>>1,a.sampleRate);const d=hiss.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;}
-        bus.gain.value=level*V.pet;o.type='sine';two.type='sine';soft.gain.value=.16;puff.gain.value=.5;mouth.type='bandpass';mouth.Q.value=5;air.buffer=hiss;air.loop=true;shake.frequency.value=38+30*Math.random();deep.gain.value=own*.035;
-        shake.connect(deep);deep.connect(o.frequency);deep.connect(two.frequency);o.connect(g);two.connect(soft);soft.connect(g);air.connect(mouth);mouth.connect(puff);puff.connect(g);
-        for(let i=0;i<n;i++){
-          const long=.045+.05*Math.random(),top=own*(1.12+.3*Math.random()),low=own*(.72+.16*Math.random());
-          for(const [p,k] of [[o.frequency,1],[two.frequency,2.02],[mouth.frequency,1.3]]){p.setValueAtTime(low*k,stop);p.exponentialRampToValueAtTime(top*k,stop+long*.35);p.exponentialRampToValueAtTime(low*.9*k,stop+long);}
-          g.gain.setValueAtTime(0,stop);g.gain.linearRampToValueAtTime(1-.22*i,stop+long*.3);g.gain.linearRampToValueAtTime(0,stop+long);stop+=long+.025+.05*Math.random();
-        }
-        for(const q of [two,air,shake]){q.start(t);q.stop(stop+.01);}
+      }else if(V.meow[kind]){
+        // A kitten, 0.2 seconds: the voice goes up and falls while the mouth opens and closes again: m-ee-a-ow
+        const f=V.meow[kind]*(.94+.12*Math.random()),long=.2,at=p=>t+long*p,shake=a.createOscillator(),deep=a.createGain();stop=t+long;bus.gain.value=level*V.pet;
+        o.type='sawtooth';for(const [p,k] of [[0,.8],[.3,1.22],[.55,1.15],[1,.68]])p?o.frequency.exponentialRampToValueAtTime(f*k,at(p)):o.frequency.setValueAtTime(f*k,t);
+        shake.frequency.value=24;deep.gain.value=f*.018;shake.connect(deep);deep.connect(o.frequency);shake.start(t);shake.stop(stop+.01);
+        // The mouth: two resonances, closed (low), wide open, closed; and a little of the voice itself
+        for(const [path,q,loud] of [[[600,1250,1500,650],3.5,1.5],[[1500,3300,2500,1100],5,1.1]]){const b=a.createBiquadFilter(),l=a.createGain();b.type='bandpass';b.Q.value=q;l.gain.value=loud;
+          path.forEach((v,i)=>i?b.frequency.exponentialRampToValueAtTime(v,at([0,.32,.6,1][i])):b.frequency.setValueAtTime(v,t));o.connect(b);b.connect(l);l.connect(g);}
+        g.gain.linearRampToValueAtTime(.35,at(.12));g.gain.linearRampToValueAtTime(1,at(.35));g.gain.linearRampToValueAtTime(.8,at(.6));g.gain.linearRampToValueAtTime(0,stop);
       }else{
         // Short notes of a small loudspeaker: a square wave, never two bots exactly the same
         const own=.985+.03*Math.random();o.type='square';o.connect(g);
@@ -609,7 +606,7 @@ function paint(){
   if(!STATE.orb){STATE.orb=orbStage();tips(STATE.orb.el);}
   STATE.orb.set(data.site||'',total,groups,(data.site||'')+': '+groups.map(q=>i18n.text(KINDS[q.k][0])+' '+q.ips.length).join(', '));STATE.orb.mount(box.querySelector('.bo-slot'));
 }
-window.BotsOrbit={version:'0.12.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
+window.BotsOrbit={version:'1.0.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
   const first=!last;last={root,data};paint();
   if(first)new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(()=>{const w=last.root.querySelector('.bo-box')?.clientWidth;if(w&&w!==width)paint();},120);}).observe(root);
 }};
