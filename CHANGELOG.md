@@ -1,3 +1,7 @@
+## 0.11.0 – 2026-12-26
+
+The camera goes to what is below the pointer and keeps looking in the same direction, instead of enlarging the picture.
+
 ## 0.10.0 – 2026-12-26
 
 A crash is a low zoom-zap, bots beep and a visitor says a short oh on arrival.

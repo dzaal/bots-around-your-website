@@ -1,4 +1,4 @@
-/* Bots around your website 0.10.0: 3D, zoom-zap crashes and a tiny voice for every kind
+/* Bots around your website 0.11.0: 3D, zooming in moves the camera forward
    https://github.com/dzaal/bots-around-your-website · MIT License · Copyright (c) 2026 Dirk Zaal
    BotsOrbit.draw(element, data) draws it; call it again with new data and the figures come and go. */
 (function(){'use strict';
@@ -37,7 +37,7 @@ const CONFIG={
   talk:{level:.022,fade:1.05,most:.13,voices:5,gap:.09,chat:[.5,2.4],note:.042,person:[105,190],notes:{ai_training:[1568,1760,2349],service:[1760,1760,2637],ai_search:[2093,2637,3136],search:[2349,3136],
     seo:[2637,2349,3136],social:[3136,3951,3136],ai_user:[3520,2794,4186],password_guessers:[932,740],tool:[1047,784,740],headless:[1175,831],imitation:[1245,1175,880],library:[1397,988],empty:[880,622],other:[1319,1047]}},
   turn:{stop:1.2,max:7,key:.35,low:.12,high:1.45,tilt:.006},// low, high: how far it tilts, radians; tilt: per pixel; a release lets the scene turn on and slow down to nothing (easeOutQuad) in stop seconds
-  zoom:{max:6,wheel:.0016,ease:13,click:5}};
+  zoom:{max:6,near:.1,wheel:.0016,ease:9,click:5} /* the camera goes forward to what is below the pointer: max times lower, and never closer than near of its first distance */};
 // The perimeters are circles on the ground, seen in perspective. Ground: 0,0 is the website, y points to the viewer of the first
 // picture, 1 unit = 1 pixel at the centre. Such a circle is an ellipse on the screen whose centre lies below that of the disk
 function orbGeometry(W){
@@ -49,20 +49,26 @@ function orbGeometry(W){
 }
 // How the scene is seen: turned by angle a around the website and tilted by t around the horizontal axis through it (0 = the first
 // picture, a quarter turn = straight from above). The disk stays in the middle and, seen from above, becomes small enough for the picture
-function orbEye(G,a=0,t=0){
-  const e={c:Math.cos(a),s:Math.sin(a),ct:Math.cos(t),st:Math.sin(t),fit:1,x:0,y:0},k=e.k=G.k*(1-Math.max(0,Math.sin(t))),at=y=>{const z=G.D/(G.D-y*e.ct);return G.sky+(k+y*e.st)*z;},top=at(-G.R),end=at(G.R);
+// cam: how far the camera went from its first place, to the right, down and forward. It keeps looking in the same direction
+function orbEye(G,a=0,t=0,cam=null){
+  const e={px:cam?cam.x:0,pv:cam?cam.y:0,f:cam?cam.f:0,c:Math.cos(a),s:Math.sin(a),ct:Math.cos(t),st:Math.sin(t),fit:1,x:0,y:0},k=e.k=G.k*(1-Math.max(0,Math.sin(t))),at=y=>{const z=G.D/(G.D-y*e.ct);return G.sky+(k+y*e.st)*z;},top=at(-G.R),end=at(G.R);
   e.fit=Math.min(1,(G.H-28)/(end-top));e.y=G.oy-e.fit*(top+end)/2;e.x=G.cx*(1-e.fit);
-  e.flat=e.st+k/G.D*e.ct;e.up=Math.max(0,e.ct-k/G.D*e.st);return e;
+  // Height of the camera above the ground, now and at its first place
+  e.high0=e.ct*k+e.st*G.D;e.high=e.high0-e.ct*e.pv-e.st*e.f;return e;
 }
-// A point of the ground on the screen, h above it: [x, y, size]
+// How the ground (flat: 0 = from the side, 1 = from above) and what stands on it (up) look at this height of the screen
+function orbSlope(G,e,y){const v=((y-e.y)/e.fit-G.sky)/G.D;return {flat:Math.max(.05,Math.min(1,e.st+v*e.ct)),up:Math.max(0,Math.min(1,e.ct-v*e.st))};}
+// The ray through a point of the screen: [right, down] per step forward, and the steps until it meets the ground (0: never)
+function orbRay(G,e,x,y){const u=((x-e.x)/e.fit-G.cx)/G.D,v=((y-e.y)/e.fit-G.sky)/G.D,q=e.ct*v+e.st;return [u,v,q>.02?e.high/q:0];}
+// A point of the ground on the screen, h above it: [x, y, size, is it before the camera?]
 function orbProject(G,x,y,e,h=0){
-  const Y=x*e.s+y*e.c,z=G.D/Math.max(G.D*.1,G.D-Y*e.ct-h*e.st);return [e.x+e.fit*(G.cx+(x*e.c-y*e.s)*z),e.y+e.fit*(G.sky+(e.k-h*e.ct+Y*e.st)*z),z*e.fit];
+  const Y=x*e.s+y*e.c,d=G.D-Y*e.ct-h*e.st-e.f,z=G.D/Math.max(G.D*.03,d);return [e.x+e.fit*(G.cx+(x*e.c-y*e.s-e.px)*z),e.y+e.fit*(G.sky+(e.k-h*e.ct+Y*e.st-e.pv)*z),z*e.fit,d>G.D*.03];
 }
 // The room on the ground between the website and the inner perimeter, without the words on the floor; r: kept free at the edges
 function orbOpen(G,r=0,from=G.site){
   const F=CONFIG.floor,h=F.side/360,all=Math.max(from,G.ri-r),text=Math.max(from,G.ri*F.keep-r);return Math.PI*((1-h)*all*all+h*text*text-from*from);
 }
-// Where a point of the picture is heard, in the unzoomed view at x, y and drawn at size z: pan from left (-1) to right (1), near: 1 for
+// Where a point of the picture is heard, on the screen at x, y and drawn at size z: pan from left (-1) to right (1), near: 1 for
 // the front of the unzoomed picture, 2 at half that distance. The ear is in front of the middle of what is shown; zooming in moves it closer
 function orbHear(G,x,y,z){
   const X=x-G.cx,Y=y-G.oy,d=Math.hypot(G.D,X,Y)/z;return {pan:Math.max(-1,Math.min(1,X/G.cx*1.25)),near:(G.D-G.R)/d};
@@ -259,7 +265,7 @@ function orbEngine(rnd=Math.random){
     // How much of a figure is visible: it appears and disappears in the distance
     shown:e=>e.state==='SPAWNING'?0:e.alpha*Math.max(0,Math.min(1,(G.far-Math.hypot(e.x,e.y))/(G.R*.3))),
     // The figure at a point of the picture as it is seen now: the one in front
-    at(x,y,eye){let best=null,top=0;for(const e of live){if(e.state==='SPAWNING')continue;const [px,py,z]=orbProject(G,e.x,e.y,eye),r=radius()*z;if(z>top&&Math.hypot(px-x,py-r*C.figure.lift*eye.up-y)<r+3){top=z;best=e;}}return best;}
+    at(x,y,eye){let best=null,top=0;for(const e of live){if(e.state==='SPAWNING')continue;const [px,py,z,ok]=orbProject(G,e.x,e.y,eye),r=radius()*z;if(ok&&z>top&&Math.hypot(px-x,py-r*C.figure.lift*orbSlope(G,eye,py).up-y)<r+3){top=z;best=e;}}return best;}
   };
 }
 // The sounds, all made here (no sound files): crash() is a soft low zoom-zap, talk() the tiny voice of a figure. On, unless somebody switched it off; a browser
@@ -317,8 +323,8 @@ function orbSound(){
 function orbStage(){
   const C=CONFIG,Z=C.zoom,E=orbEngine(),el=document.createElement('div'),still=window.matchMedia('(prefers-reduced-motion:reduce)');
   el.className='bo-stage';el.tabIndex=0;el.setAttribute('role','group');
-  el.innerHTML='<svg class="bo-floor" aria-hidden="true"></svg><canvas></canvas><svg class="bo-svg" role="img"><g></g></svg><svg class="bo-face" aria-hidden="true"></svg><div class="bo-hint"></div><button type="button" class="bo-sound"></button>';
-  const [ground,cv,svg,face,hint,horn]=el.children,world=svg.firstElementChild,ctx=cv.getContext('2d'),view={k:1,x:0,y:0},goal={k:1,x:0,y:0},ptr=new Map(),sprites=new Map();
+  el.innerHTML='<svg class="bo-floor" aria-hidden="true"></svg><canvas></canvas><svg class="bo-svg" role="img"><g></g></svg><svg class="bo-face" aria-hidden="true"></svg><canvas class="bo-near"></canvas><div class="bo-hint"></div><button type="button" class="bo-sound"></button>';
+  const [ground,cv,svg,face,cv2,hint,horn]=el.children,world=svg.firstElementChild,back=cv.getContext('2d'),fore=cv2.getContext('2d'),view={k:1,x:0,y:0,f:0},goal={x:0,y:0,f:0},look=(cam=view)=>orbEye(E.G,angle,tilt,cam),ptr=new Map(),sprites=new Map();
   let raf=0,last=0,seen=true,measure=false,dpr=1,site=['',0],hover='',drag=null,moved=0,mouse=null,ticks=0,settled='',shownSite='';const order=[];
   let angle=0,tilt=0,spin=null,trail=[],sides=['',''],stood='',side=-1;
   // Painted on the floor: two words in huge outlined letters along the inside of the inner perimeter, as large as fits
@@ -331,21 +337,21 @@ function orbStage(){
   }
   // The monitor: its body (the outline of a slab) in the picture, its front or back as an element in true perspective, sharp when zoomed
   function stand(eye){
-    const G=E.G,M=C.monitor,key=[angle.toFixed(4),tilt.toFixed(4),view.k.toFixed(4),view.x.toFixed(1),view.y.toFixed(1)].join();if(key===stood)return;const fresh=!stood;stood=key;
+    const G=E.G,M=C.monitor,key=[angle.toFixed(4),tilt.toFixed(4),view.x.toFixed(2),view.y.toFixed(2),view.f.toFixed(2)].join();if(key===stood)return;const fresh=!stood;stood=key;
     const {c,s}=eye,t=M.angle*Math.PI/180,ct=Math.cos(t),st=Math.sin(t),f=v=>v.toFixed(2);
     // A point of the plane (u to the right, w up along it, d behind it) on the screen
     const at=(u,w,d)=>orbProject(G,u,-w*ct-d*st,eye,w*st-d*ct),foot=orbProject(G,0,0,eye),q=[at(-1,M.low,0),at(1,M.low,0),at(0,M.high,0)],turned=(q[1][0]-q[0][0])*(q[2][1]-q[0][1])-(q[1][1]-q[0][1])*(q[2][0]-q[0][0])>0?1:0;
     // The outline around the eight corners
-    const e=1.2,p=[];for(const d of [0,M.thick])for(const u of [e-M.w/2,M.w/2-e])for(const w of [M.low+e,M.high-e])p.push(at(u,w,d));p.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+    const e=1.2,p=[],slope=orbSlope(G,eye,foot[1]);for(const d of [0,M.thick])for(const u of [e-M.w/2,M.w/2-e])for(const w of [M.low+e,M.high-e])p.push(at(u,w,d));const seen=p.every(a=>a[3]);svg.style.visibility=face.style.visibility=seen?'':'hidden';p.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
     const half=l=>{const o=[];for(const a of l){while(o.length>1){const [m,n]=o.slice(-2);if((n[0]-m[0])*(a[1]-m[1])-(n[1]-m[1])*(a[0]-m[0])<=0)o.pop();else break;}o.push(a);}o.pop();return o;},hull=[...half(p),...half([...p].reverse())];
-    world.innerHTML='<ellipse cx="'+f(foot[0])+'" cy="'+f(foot[1])+'" rx="'+f((6+M.w*.45*Math.abs(c))*eye.fit)+'" ry="'+f((6+M.w*.45*Math.abs(s))*eye.flat*eye.fit)+'" fill="'+C.shadow+'" opacity=".1"/><path d="M'+hull.map(a=>f(a[0])+' '+f(a[1])).join('L')+'Z" fill="#06203a" stroke="#06203a" stroke-width="2" stroke-linejoin="round"/>';
+    world.innerHTML='<ellipse cx="'+f(foot[0])+'" cy="'+f(foot[1])+'" rx="'+f((6+M.w*.45*Math.abs(c))*foot[2])+'" ry="'+f((6+M.w*.45*Math.abs(s))*slope.flat*foot[2])+'" fill="'+C.shadow+'" opacity=".1"/><path d="M'+hull.map(a=>f(a[0])+' '+f(a[1])).join('L')+'Z" fill="#06203a" stroke="#06203a" stroke-width="2" stroke-linejoin="round"/>';
     // The side that is seen: the plane at its depth, as a 3D matrix of this element. Drawn four times as large, so it stays sharp
     const N=4,FW=240,FH=M.high+5,m=turned?-1:1,d=turned?M.thick:0;
     if(fresh||side!==turned){side=turned;face.setAttribute('viewBox',-FW/2+' '+-FH+' '+FW+' '+FH);face.style.width=FW*N+'px';face.style.height=FH*N+'px';face.innerHTML=sides[turned];}
     // A flat element in perspective. X, Y (to the viewer) and h (up) are linear in [p, q, 1], the pixels of the element
     const plane=(o,x,y,h)=>{
-      const near=[0,1,2].map(i=>x[i]*s+y[i]*c),den=[0,1,2].map(i=>(i===2?1:0)-(near[i]*eye.ct+h[i]*eye.st)/G.D);
-      const X=[0,1,2].map(i=>view.k*(eye.x*den[i]+eye.fit*(G.cx*den[i]+x[i]*c-y[i]*s))+view.x*den[i]),V=[0,1,2].map(i=>view.k*(eye.y*den[i]+eye.fit*(G.sky*den[i]+(i===2?eye.k:0)-h[i]*eye.ct+near[i]*eye.st))+view.y*den[i]);
+      const near=[0,1,2].map(i=>x[i]*s+y[i]*c),den=[0,1,2].map(i=>(i===2?1-eye.f/G.D:0)-(near[i]*eye.ct+h[i]*eye.st)/G.D);
+      const X=[0,1,2].map(i=>eye.x*den[i]+eye.fit*(G.cx*den[i]+x[i]*c-y[i]*s-(i===2?eye.px:0))),V=[0,1,2].map(i=>eye.y*den[i]+eye.fit*(G.sky*den[i]+(i===2?eye.k-eye.pv:0)-h[i]*eye.ct+near[i]*eye.st));
       o.style.transform='matrix3d('+[X[0],V[0],0,den[0],X[1],V[1],0,den[1],0,0,1,0,X[2],V[2],0,den[2]].map(v=>+v.toFixed(9)).join()+')';
     };
     if(fresh)letters();plane(ground,[1/C.floor.sharp,0,-G.ri],[0,1/C.floor.sharp,-G.ri],[0,0,0]);
@@ -356,7 +362,7 @@ function orbStage(){
   // Everything since the last frame, heard from where the scene is seen: further away is less loud, zooming in brings it closer
   let chat=0;
   function noises(dt){
-    const G=E.G,eye=orbEye(G,angle,tilt),hear=(gx,gy)=>{const [x,y,z]=orbProject(G,gx,gy,eye);return orbHear(G,x*view.k+view.x,y*view.k+view.y,z*view.k);},talk=(e,at)=>sound.talk(e.g.k,at.pan,at.near);
+    const G=E.G,eye=look(),hear=(gx,gy)=>{const [x,y,z]=orbProject(G,gx,gy,eye);return orbHear(G,x,y,z);},talk=(e,at)=>sound.talk(e.g.k,at.pan,at.near);
     for(const c of E.arcs){if(c.heard)continue;c.heard=true;if(!sound.live)continue;const at=hear(G.R*Math.cos(c.a),G.R*Math.sin(c.a));sound.crash(at.pan,at.near);}
     // On arrival; a bad bot just before it hits the perimeter
     for(const e of E.live){if(e.said||(e.bad?e.state!=='APPROACHING'||e.v*e.t<e.len*.6:e.state!=='DWELLING'))continue;e.said=true;if(sound.live)talk(e,hear(e.x,e.y));}
@@ -373,10 +379,11 @@ function orbStage(){
   sound.tell(speaker);
   horn.addEventListener('click',e=>{e.stopPropagation();sound.set(!sound.live);speaker();if(sound.on)setTimeout(()=>sound.crash(0,1.2),120);});
   for(const t of ['pointerdown','pointerup','dblclick','keydown'])horn.addEventListener(t,e=>{if(e.key!=='Escape')e.stopPropagation();});
-  const S={el,engine:E,view,sound,get angle(){return angle;},get tilt(){return tilt;},active:false,get busy(){return ptr.size>0;}};
+  let big=1;
+  const S={el,engine:E,view,sound,look,get angle(){return angle;},get tilt(){return tilt;},active:false,get busy(){return ptr.size>0;}};
   // A figure as a bitmap, drawn once by drawFigure per colour and size; until a sharper one is ready the previous one is used
   function sprite(e){
-    const k=e.g.k,info=KINDS[k],off=!!e.rec?.off,key=k+(off?'!':''),need=E.scale*E.G.front*dpr*view.k,q=[1,1.5,2,3,4,6,8,12].find(v=>v>=need)||12;let s=sprites.get(key);
+    const k=e.g.k,info=KINDS[k],off=!!e.rec?.off,key=k+(off?'!':''),need=E.scale*Math.max(E.G.front,big)*dpr,q=[1,1.5,2,3,4,6,8,12].find(v=>v>=need)||12;let s=sprites.get(key);
     if(!s)sprites.set(key,s={img:null,q:0});
     if(s.q!==q){s.q=q;const im=new Image(),px=Math.round(24*q);
       im.onload=()=>{if(s.q!==q)return;const c=document.createElement('canvas');c.width=c.height=px;c.getContext('2d').drawImage(im,0,0,px,px);s.img=c;kick();};
@@ -385,24 +392,25 @@ function orbStage(){
     return s.img;
   }
   function draw(){
-    const G=E.G;if(!G)return;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);
-    ctx.setTransform(dpr*view.k,0,0,dpr*view.k,dpr*view.x,dpr*view.y);
-    // The two perimeters, only their outlines, painted on the ground: thinner at the back
-    const eye=orbEye(G,angle,tilt),oval=share=>{for(let i=0;i<=96;i++){const a=i*Math.PI/48,q=orbProject(G,G.R*share*Math.cos(a),G.R*share*Math.sin(a),eye);if(i)ctx.lineTo(q[0],q[1]);else ctx.moveTo(q[0],q[1]);}ctx.closePath();};
-    const line=(share,w,col)=>{const h=w/2/G.rx/eye.fit;ctx.beginPath();oval(share+h);oval(share-h);ctx.fillStyle=col;ctx.fill('evenodd');};
+    const G=E.G;if(!G)return;for(const c of [back,fore]){c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,cv.width,cv.height);c.setTransform(dpr,0,0,dpr,0,0);}
+    // The two perimeters, only their outlines, painted on the ground: thinner at the back. What lies behind the camera is left out
+    const eye=look(),ctx=back,spot=(a,share)=>orbProject(G,G.R*share*Math.cos(a),G.R*share*Math.sin(a),eye);
+    const line=(share,w,col)=>{const h=w/2/G.rx/eye.fit,n=144;let p=spot(0,share+h),q=spot(0,share-h);ctx.beginPath();
+      for(let i=1;i<=n;i++){const a=i*2*Math.PI/n,o=spot(a,share+h),l=spot(a,share-h);if(p[3]&&q[3]&&o[3]&&l[3]){ctx.moveTo(p[0],p[1]);ctx.lineTo(o[0],o[1]);ctx.lineTo(l[0],l[1]);ctx.lineTo(q[0],q[1]);ctx.closePath();}p=o;q=l;}
+      ctx.fillStyle=col;ctx.fill();};
     line(C.inner,1.3,C.ring);line(1,1.6,C.ring);
     // Impact: the part of the perimeter around the point of contact, equally long everywhere on the ellipse
     ctx.lineCap='round';ctx.strokeStyle=C.arc.color;
-    for(const a of E.arcs){const p=1-a.t/C.arc.seconds,h=C.arc.length/2/G.R,z=orbProject(G,G.R*Math.cos(a.a),G.R*Math.sin(a.a),eye)[2];
-      for(const [l,w,o] of [[1,.45,.35],[.72,.75,.5],[.42,1,1]]){ctx.globalAlpha=p*p*o;ctx.lineWidth=C.arc.width*w*z;ctx.beginPath();
-        for(let i=-6;i<=6;i++){const b=a.a+h*l*i/6,q=orbProject(G,G.R*Math.cos(b),G.R*Math.sin(b),eye);ctx.lineTo(q[0],q[1]);}ctx.stroke();}}
-    // From back to front, each with a shadow on the floor
-    order.length=0;for(const e of E.live){const o=E.shown(e);if(o<=0)continue;const q=orbProject(G,e.x,e.y,eye),z=24*E.scale*q[2];if(q[0]<-z||q[0]>G.W+z||q[1]<-z||q[1]>G.H+z*2)continue;e.sx=q[0];e.sy=q[1];e.z=z;e.o=o;order.push(e);}
-    order.sort((a,b)=>a.sy-b.sy);ctx.fillStyle=C.shadow;
-    for(const e of order){const im=sprite(e);if(!im)continue;const z=e.z,o=e.o*(hover&&hover!==e.g.k?.18:1);
-      ctx.globalAlpha=o*.13;ctx.beginPath();ctx.ellipse(e.sx,e.sy,z*.34,z*.34*eye.flat,0,0,2*Math.PI);ctx.fill();
-      ctx.globalAlpha=o;ctx.drawImage(im,e.sx-z/2,e.sy-z*(.5+.43*eye.up),z,z);}
-    ctx.globalAlpha=1;stand(eye);
+    for(const a of E.arcs){const p=1-a.t/C.arc.seconds,h=C.arc.length/2/G.R,m=spot(a.a,1);if(!m[3])continue;
+      for(const [l,w,o] of [[1,.45,.35],[.72,.75,.5],[.42,1,1]]){ctx.globalAlpha=p*p*o;ctx.lineWidth=C.arc.width*w*m[2];ctx.beginPath();
+        for(let i=-6;i<=6;i++){const q=spot(a.a+h*l*i/6,1);if(q[3])ctx.lineTo(q[0],q[1]);}ctx.stroke();}}
+    // From back to front, each with a shadow on the floor; who is closer than the website comes in the canvas before it
+    order.length=0;big=1;for(const e of E.live){const o=E.shown(e);if(o<=0)continue;const q=orbProject(G,e.x,e.y,eye),z=24*E.scale*q[2];if(!q[3]||q[0]<-z||q[0]>G.W+z||q[1]<-z||q[1]>G.H+z*2)continue;e.sx=q[0];e.sy=q[1];e.z=z;e.o=o;if(q[2]>big)big=q[2];order.push(e);}
+    order.sort((a,b)=>a.z-b.z);const foot=24*E.scale*orbProject(G,0,0,eye)[2];
+    for(const e of order){const im=sprite(e);if(!im)continue;const z=e.z,o=e.o*(hover&&hover!==e.g.k?.18:1),c=z>foot?fore:back,s=orbSlope(G,eye,e.sy);
+      c.fillStyle=C.shadow;c.globalAlpha=o*.13;c.beginPath();c.ellipse(e.sx,e.sy,z*.34,z*.34*s.flat,0,0,2*Math.PI);c.fill();
+      c.globalAlpha=o;c.drawImage(im,e.sx-z/2,e.sy-z*(.5+.43*s.up),z,z);}
+    back.globalAlpha=fore.globalAlpha=1;stand(eye);
   }
   function kick(){if(!raf&&el.isConnected&&seen&&!document.hidden){last=0;raf=requestAnimationFrame(frame);}}
   function frame(now){
@@ -410,30 +418,45 @@ function orbStage(){
     if(measure){raf=1;fit();raf=0;}if(!E.G)return;
     // A long pause (a hidden tab) does not count: the simulation goes on where it was
     const dt=last?Math.min(.05,(now-last)/1000):1/60,f=1-Math.exp(-dt*Z.ease);last=now;let turning=false;
-    if(Math.abs(goal.k-view.k)+Math.abs(goal.x-view.x)/99+Math.abs(goal.y-view.y)/99>.001){for(const q of ['k','x','y'])view[q]+=(goal[q]-view[q])*f;turning=true;}else Object.assign(view,goal);
+    if(Math.abs(goal.f-view.f)+Math.abs(goal.x-view.x)+Math.abs(goal.y-view.y)>.05){for(const q of ['f','x','y'])view[q]+=(goal[q]-view[q])*f;turning=true;}else Object.assign(view,goal);
     if(spin){spin.t+=dt;const u=Math.min(1,spin.t/spin.T);angle=spin.a+spin.d*(1-(1-u)*(1-u));if(spin.dp)tilt=spin.p+spin.dp*(1-(1-u)*(1-u));turning=true;if(u>=1){spin=null;angle%=2*Math.PI;}}
-    const t='translate('+view.x.toFixed(2)+' '+view.y.toFixed(2)+') scale('+view.k.toFixed(4)+')';if(world.getAttribute('transform')!==t)world.setAttribute('transform',t);
+    if(turning){clamp(goal);clamp(view);}{const e=look();view.k=e.high0/e.high;}
     if(!still.matches){settled='';E.step(dt);noises(dt);}else{const sig=JSON.stringify([E.G.W,[...E.groups.values()].map(g=>[g.key,g.target])]);if(sig!==settled){settled=sig;E.settle();}}
     if(mouse&&++ticks%12===0)under();
     draw();if(!still.matches||turning)raf=requestAnimationFrame(frame);
   }
   function fit(){
     measure=false;const W=Math.round(el.clientWidth);if(!W)return;const d=Math.min(2,window.devicePixelRatio||1);
-    if(E.G?.W!==W){E.setGeometry(orbGeometry(W));tilt=tilted(tilt);Object.assign(goal,{k:1,x:0,y:0});Object.assign(view,goal);el.style.height=E.G.H+'px';svg.setAttribute('viewBox','0 0 '+W+' '+E.G.H);shownSite='';if(S.apply)S.apply();}
-    const w=Math.round(W*d),h=Math.round(E.G.H*d);if(cv.width!==w||cv.height!==h){dpr=d;cv.width=w;cv.height=h;draw();}
+    if(E.G?.W!==W){E.setGeometry(orbGeometry(W));tilt=tilted(tilt);Object.assign(goal,{x:0,y:0,f:0});Object.assign(view,goal,{k:1});el.style.height=E.G.H+'px';svg.setAttribute('viewBox','0 0 '+W+' '+E.G.H);shownSite='';if(S.apply)S.apply();}
+    const w=Math.round(W*d),h=Math.round(E.G.H*d);if(cv.width!==w||cv.height!==h){dpr=d;cv.width=cv2.width=w;cv.height=cv2.height=h;draw();}
     const shot=shots.get(site[0])||'',key=E.G.W+'|'+site.join('|')+'|'+shot;if(key!==shownSite){shownSite=key;sides=orbitSite(E.G,site[0],site[1],shot);stood='';}
     kick();
   }
-  // Zoom and pan. The picture never shows anything outside the unzoomed view, so figures always start out of sight
-  const clamp=()=>{const G=E.G;goal.x=Math.min(0,Math.max(G.W*(1-goal.k),goal.x));goal.y=Math.min(0,Math.max(G.H*(1-goal.k),goal.y));};
-  const zoomAt=(x,y,f)=>{const k=Math.max(1,Math.min(Z.max,goal.k*f)),r=k/goal.k;goal.x=x-(x-goal.x)*r;goal.y=y-(y-goal.y)*r;goal.k=k;clamp();kick();};
-  const pan=(x,y)=>{goal.x+=x;goal.y+=y;clamp();Object.assign(view,{x:goal.x,y:goal.y});kick();};
-  const reset=()=>{goal.k=1;goal.x=goal.y=0;kick();};
+  // Zoom: the camera goes forward to what is below the pointer and keeps looking in the same direction, so what is close grows faster
+  // than what is far and passes by. It stays above the ground and between its first place and the scene
+  const home=(cam,s)=>{cam.x*=s;cam.y*=s;cam.f*=s;};
+  function clamp(cam){
+    const G=E.G,e=look(cam),down=e.high0-e.high,most=e.high0*(1-1/Z.max);if(down>most)home(cam,most/down);else if(down<0)home(cam,0);
+    cam.f=Math.max(0,Math.min(G.D*1.2,cam.f));cam.x=Math.max(-G.R,Math.min(G.R,cam.x));
+  }
+  function zoomAt(x,y,f){
+    const G=E.G,e=look(goal);
+    if(f>=1){
+      let [u,v,t]=orbRay(G,e,x,y);if(!t)[u,v,t]=orbRay(G,e,G.cx,G.oy);
+      // On the website itself: go to its screen, not to the ground behind it
+      const M=C.monitor,p=orbProject(G,0,0,e),far=G.D/p[2]*e.fit;if(p[3]&&Math.abs(x-p[0])<M.w/2*p[2]&&y<p[1]&&y>p[1]-M.high*p[2]&&far<t)t=far;
+      const d=Math.max(0,t-Math.max(t/f,G.D*Z.near));goal.x+=u*d;goal.y+=v*d;goal.f+=d;
+    }else{const down=e.high0-e.high,k=e.high0/e.high*f;home(goal,k<=1.01||down<.5?0:Math.min(1,e.high0*(1-1/k)/down));}
+    clamp(goal);kick();
+  }
+  // Two fingers: the ground goes along with them
+  function pan(x,y,dx,dy){const G=E.G,e=look(goal),a=orbRay(G,e,x-dx,y-dy),b=orbRay(G,e,x,y);if(!a[2]||!b[2]||goal.f<1)return;for(const [q,i] of [['x',0],['y',1]])goal[q]+=a[i]*a[2]-b[i]*b[2];goal.f+=a[2]-b[2];clamp(goal);}
+  const reset=()=>{home(goal,0);kick();};
   // Turn the scene around the website; after a release it goes on at the speed of the pointer and slows down to nothing
   const rate=()=>1/(E.G.rx*view.k),turnBy=(d,T,dp=0)=>{spin={a:angle,d,T,t:0,p:tilt,dp};kick();};
   // Up and down: around the horizontal axis, without going on after a release
   const tilted=t=>Math.max(C.turn.low-Math.atan2(E.G.k,E.G.D),Math.min(C.turn.high,t));
-  function twist(dx,dy){const now=performance.now();spin=null;angle-=dx*rate();tilt=tilted(tilt+dy*C.turn.tilt/view.k);trail.push([now,dx]);while(trail.length&&now-trail[0][0]>100)trail.shift();kick();}
+  function twist(dx,dy){const now=performance.now();spin=null;angle-=dx*rate();tilt=tilted(tilt+dy*C.turn.tilt/view.k);clamp(goal);clamp(view);trail.push([now,dx]);while(trail.length&&now-trail[0][0]>100)trail.shift();kick();}
   function letGo(){
     const now=performance.now(),q=trail.filter(p=>now-p[0]<100);trail=[];if(still.matches||q.length<2)return;
     const v=Math.max(-C.turn.max,Math.min(C.turn.max,-q.slice(1).reduce((a,p)=>a+p[1],0)*rate()*1000/Math.max(16,q[q.length-1][0]-q[0][0])));if(Math.abs(v)>.05)turnBy(v*C.turn.stop/2,C.turn.stop);
@@ -449,7 +472,7 @@ function orbStage(){
   const point=e=>{const b=cv.getBoundingClientRect(),s=E.G.W/(b.width||1);return [(e.clientX-b.left)*s,(e.clientY-b.top)*s];};
   // The figure below the pointer: its address as a tip, its card in the legend; also when it walks away from a still pointer
   function under(){
-    const h=mouse&&!ptr.size?E.at((mouse[0]-view.x)/view.k,(mouse[1]-view.y)/view.k,orbEye(E.G,angle,tilt)):null;
+    const h=mouse&&!ptr.size?E.at(mouse[0],mouse[1],look()):null;
     if(h){el.dataset.tip=orbitTip(h);}else if(el.dataset.tip){delete el.dataset.tip;const t=document.getElementById('bo-tip');if(t)t.hidden=true;}
     orbitLight(h?h.g.k:'',true);
   }
@@ -460,7 +483,7 @@ function orbStage(){
     const p=point(e),q=ptr.get(e.pointerId);
     if(!q){if(e.pointerType!=='touch'){mouse=p;under();}return;}
     ptr.set(e.pointerId,p);moved+=Math.hypot(p[0]-q[0],p[1]-q[1]);
-    if(ptr.size===2){const n=gap();pan(n[0]-drag[0],n[1]-drag[1]);zoomAt(n[0],n[1],n[2]/drag[2]);Object.assign(view,goal);drag=n;}
+    if(ptr.size===2){const n=gap();pan(n[0],n[1],n[0]-drag[0],n[1]-drag[1]);zoomAt(n[0],n[1],n[2]/drag[2]);Object.assign(view,goal);drag=n;}
     else if(ptr.size===1&&moved>Z.click){if(!el.classList.contains('drag')){el.classList.add('drag');under();}twist(p[0]-q[0],p[1]-q[1]);}
   });
   const up=e=>{if(!ptr.delete(e.pointerId))return;if(!ptr.size){el.classList.remove('drag');if(e.type==='pointerup'&&moved<=Z.click)activate(true);else letGo();}};
@@ -574,7 +597,7 @@ function paint(){
   if(!STATE.orb){STATE.orb=orbStage();tips(STATE.orb.el);}
   STATE.orb.set(data.site||'',total,groups,(data.site||'')+': '+groups.map(q=>i18n.text(KINDS[q.k][0])+' '+q.ips.length).join(', '));STATE.orb.mount(box.querySelector('.bo-slot'));
 }
-window.BotsOrbit={version:'0.10.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
+window.BotsOrbit={version:'0.11.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
   const first=!last;last={root,data};paint();
   if(first)new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(()=>{const w=last.root.querySelector('.bo-box')?.clientWidth;if(w&&w!==width)paint();},120);}).observe(root);
 }};
