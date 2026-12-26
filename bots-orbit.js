@@ -1,4 +1,4 @@
-/* Bots around your website 0.8.0: 3D, country flags and a screenshot on the monitor
+/* Bots around your website 0.9.0: 3D, stereo sound of every crash, figures stroll about
    https://github.com/dzaal/bots-around-your-website · MIT License · Copyright (c) 2026 Dirk Zaal
    BotsOrbit.draw(element, data) draws it; call it again with new data and the figures come and go. */
 (function(){'use strict';
@@ -18,7 +18,7 @@ const CONFIG={
   inner:.8,                                       // inner perimeter as a share of the outer one
   camera:{disk:30,distance:45},                   // a disk of 30 metres seen from 45 metres off its centre: figures at the front are twice as large as at the back
   ring:'#d3dbe4',shadow:'#0b2d4f',
-  floor:{color:'#eceff3',at:.93,arc:200,gap:.13,most:.36,sharp:3}, // the words on the floor: baseline and largest size as a share of the inner perimeter, arc in degrees
+  floor:{fill:'#eceff3',color:'#000',line:.8,at:.93,arc:200,gap:.2,most:.32,sharp:3,keep:.7,side:212}, // the words on the floor: baseline and largest size as a share of the inner perimeter, arc in degrees; nobody stays on them: further out than keep, within side degrees
   monitor:{w:84,low:17,high:72,thick:5,angle:70},  // the website: size, from low to high above its foot, degrees between the monitor and the ground
   figure:{radius:10,scale:.92,minScale:.5,gap:1.12,fill:.62,lift:.8}, // size of a figure; it shrinks to minScale in a crowd
   spread:.26,anywhere:.14,far:2.2,site:56,        // spread around the direction (radians), share of bad bots from anywhere, start at 2.2 × the outer radius, room of the website
@@ -29,6 +29,9 @@ const CONFIG={
   // Steering: how far a walker looks ahead, how much it winds by itself, how those who stay give way; touch 1 = the rims meet
   crowd:{space:1.9,look:80,sway:.32,wave:5,foresee:.25,turn:7,calm:4,separation:110,aside:34,cohesion:3,spring:.8,edge:60,maxSpeed:24,hurry:75,touch:1.06,shove:260},
   drift:{size:[3,8],period:[9,19]},
+  roam:{speed:[7,17],turn:1.1,rest:[0,5],walk:[3,11],lead:16}, // who stays strolls about: speed, how fast it changes direction (radians per second), seconds of standing still and of walking, how far its aim may be ahead
+  // The sound of a bad bot against the outer perimeter: loudness at the front of the unzoomed picture, how fast it fades with the distance, notes in Hz
+  sound:{level:.2,fade:1.35,most:.85,voices:10,notes:[98,110,130.8,146.8,164.8,196]},
   turn:{stop:1.2,max:7,key:.35,low:.12,high:1.45,tilt:.006},// low, high: how far it tilts, radians; tilt: per pixel; a release lets the scene turn on and slow down to nothing (easeOutQuad) in stop seconds
   zoom:{max:6,wheel:.0016,ease:13,click:5}};
 // The perimeters are circles on the ground, seen in perspective. Ground: 0,0 is the website, y points to the viewer of the first
@@ -51,9 +54,18 @@ function orbEye(G,a=0,t=0){
 function orbProject(G,x,y,e,h=0){
   const Y=x*e.s+y*e.c,z=G.D/Math.max(G.D*.1,G.D-Y*e.ct-h*e.st);return [e.x+e.fit*(G.cx+(x*e.c-y*e.s)*z),e.y+e.fit*(G.sky+(e.k-h*e.ct+Y*e.st)*z),z*e.fit];
 }
+// The room on the ground between the website and the inner perimeter, without the words on the floor; r: kept free at the edges
+function orbOpen(G,r=0,from=G.site){
+  const F=CONFIG.floor,h=F.side/360,all=Math.max(from,G.ri-r),text=Math.max(from,G.ri*F.keep-r);return Math.PI*((1-h)*all*all+h*text*text-from*from);
+}
+// Where a point of the picture is heard, in the unzoomed view at x, y and drawn at size z: pan from left (-1) to right (1), near: 1 for
+// the front of the unzoomed picture, 2 at half that distance. The ear is in front of the middle of what is shown; zooming in moves it closer
+function orbHear(G,x,y,z){
+  const X=x-G.cx,Y=y-G.oy,d=Math.hypot(G.D,X,Y)/z;return {pan:Math.max(-1,Math.min(1,X/G.cx*1.25)),near:(G.D-G.R)/d};
+}
 // How many figures fit inside the inner perimeter, and how large they are when n of them are there
 function orbRoom(G,n){
-  const f=CONFIG.figure,area=(Math.PI*G.ix*G.iy-90*76)*f.fill/G.crowd,cell=2*f.radius*f.gap;
+  const f=CONFIG.figure,area=(Math.PI*G.ix*G.iy-90*76)*f.fill/G.crowd*orbOpen(G)/(Math.PI*(G.ri**2-G.site**2)),cell=2*f.radius*f.gap;
   return {max:Math.max(1,Math.floor(area/(cell*f.minScale)**2)),scale:Math.max(f.minScale,Math.min(f.scale,Math.sqrt(area/Math.max(1,n))/cell))};
 }
 // The simulation, on the ground: it knows nothing of the screen, of the angle it is seen from or of where the numbers come from.
@@ -63,21 +75,23 @@ function orbEngine(rnd=Math.random){
   let G=null,scale=C.figure.scale,space=1,wanted=0,lastBad=-1,clock=0,cols=0,heads=new Int32Array(0);
   const radius=()=>C.figure.radius*scale;
   // The size follows the figures that are there, also those still leaving after a drop in the numbers; space: the distance they keep
-  function crowded(){let n=0;for(const e of live)if(!e.bad)n++;n=Math.max(1,n,wanted);const want=orbRoom(G,n).scale,free=Math.PI*((G.ri-radius())**2-(G.site+path()+radius())**2);
+  function crowded(){let n=0;for(const e of live)if(!e.bad)n++;n=Math.max(1,n,wanted);const want=orbRoom(G,n).scale,free=orbOpen(G,radius(),G.site+path()+radius());
     space=Math.max(1.08,Math.min(C.crowd.space,Math.sqrt(free*.66/n)/(2*C.figure.radius*want)));return want;}
   // Room kept free around the website, wide enough to walk through
   const path=()=>Math.min(radius()*2.5,G.ri*.1);
-  const inside=(x,y,r)=>{const d=Math.hypot(x,y);return d<=G.ri-r-2&&d>=G.site+path()+r;};
+  // How far from the website a figure may stay in this direction: not on the words on the floor, which run along the front (y > 0)
+  const words=Math.cos(C.floor.side*Math.PI/360),edge=(x,y,r)=>y>words*Math.hypot(x,y)?Math.max(G.site+path()+r,G.ri*C.floor.keep-r):G.ri-r-2;
+  const inside=(x,y,r)=>{const d=Math.hypot(x,y);return d<=edge(x,y,r)&&d>=G.site+path()+r&&(y<=words*d||edge(x,y,r)-G.site-path()-r>r);};
   // A free place inside the inner perimeter, near the figures of the same kind on the side they come from
   function place(g){
-    const r=radius(),need=2*r*space+2,hx=G.ri*.66*Math.cos(g.dir),hy=G.ri*.66*Math.sin(g.dir);let best=null,top=-Infinity;
-    for(let i=0;i<60;i++){
+    const r=radius(),need=2*r*space+2,hx=G.ri*.5*Math.cos(g.dir),hy=G.ri*.5*Math.sin(g.dir);let best=null,top=-Infinity;
+    for(let i=0;i<90;i++){
       if(i>=28&&best&&top>-1e3)break;
       const a=i<20?g.dir+bell()*(.35+i*.07):rnd()*2*Math.PI,f=G.ri*Math.sqrt(.1+.9*rnd()),x=f*Math.cos(a),y=f*Math.sin(a);if(!inside(x,y,r))continue;
       let near=need;for(const o of live)if(!o.bad&&o.state!=='DEPARTING'){const d=Math.hypot(o.dx-x,o.dy-y);if(d<near)near=d;}
       const score=-(need-near)*8-Math.hypot(x-hx,y-hy)*.25;if(score>top){top=score;best=[x,y];}
     }
-    return best||[G.ri*.75*Math.cos(g.dir),G.ri*.75*Math.sin(g.dir)];
+    return best||[G.ri*.75*Math.cos(g.dir),-G.ri*.75*Math.abs(Math.sin(g.dir))];
   }
   // A bad bot comes straight at the website: it flies until its rim touches the outer perimeter
   function aim(e,a,d){e.from=a;e.ux=-Math.cos(a);e.uy=-Math.sin(a);e.ax=e.x=-e.ux*d;e.ay=e.y=-e.uy*d;e.len=Math.max(0,d-G.R-radius());}
@@ -92,8 +106,20 @@ function orbEngine(rnd=Math.random){
     else{
       e.v=between(C.good.speed);e.wait=between(C.good.wait);e.dwell=between(C.good.dwell);[e.dx,e.dy]=place(g);e.long=Math.hypot(e.dx-e.x,e.dy-e.y)/e.v*1.6+3;
       e.wx=between(C.drift.size);e.wy=between(C.drift.size);e.fx=2*Math.PI/between(C.drift.period);e.fy=2*Math.PI/between(C.drift.period);e.px=rnd()*6.3;e.py=rnd()*6.3;
+      e.stroll=between(C.roam.speed);e.way=rnd()*2*Math.PI;e.bend=0;e.pause=between(C.roam.rest);
     }
     live.push(e);g.n++;return e;
+  }
+  // Who stays strolls about at random: the point it keeps to walks on, bends, stands still for a moment and turns back at an edge
+  function stroll(e,dt){
+    const R=C.roam,r=radius();e.pause-=dt;
+    if(e.pause<-e.walk||e.walk===undefined){e.pause=between(R.rest);e.walk=between(R.walk);e.bend=(rnd()*2-1)*R.turn;e.stroll=between(R.speed);}
+    if(e.pause>0)return;
+    // In a crowd the figure cannot follow: wait for it. On the words: go to the middle first
+    const dx=e.dx-e.x,dy=e.dy-e.y;if(dx*dx+dy*dy>R.lead**2){e.dx-=dx*Math.min(1,dt);e.dy-=dy*Math.min(1,dt);if(dx*Math.cos(e.way)+dy*Math.sin(e.way)>0)e.way+=dt*2*e.side;return;}
+    e.way+=e.bend*dt;const x=e.dx+Math.cos(e.way)*e.stroll*dt,y=e.dy+Math.sin(e.way)*e.stroll*dt;
+    if(inside(x,y,r)||!inside(e.dx,e.dy,r)&&Math.abs(Math.hypot(x,y)-G.ri*.5)<Math.abs(Math.hypot(e.dx,e.dy)-G.ri*.5)){e.dx=x;e.dy=y;}
+    else{e.way=rnd()*2*Math.PI;e.bend=(rnd()*2-1)*R.turn;}
   }
   // Leave on the other side
   function depart(e){e.out=e.from+Math.PI+bell()*.5;e.side=rnd()<.5?1:-1;e.state='DEPARTING';e.t=0;}
@@ -123,7 +149,7 @@ function orbEngine(rnd=Math.random){
       const T=C.bad.rebound,u=Math.min(1,e.t/T),back=e.v*T/2*(1-(1-u)*(1-u));
       e.state=u>=1?'REMOVED':u>=.5?'FADING':'REBOUNDING';e.x=e.hx-e.ux*back;e.y=e.hy-e.uy*back;e.alpha=1-u;return;
     }
-    if(e.state==='DWELLING'){if(e.t>=e.dwell)depart(e);return;}
+    if(e.state==='DWELLING'){if(e.t>=e.dwell)depart(e);else stroll(e,dt);return;}
     if(e.state==='DEPARTING'){if(Math.hypot(e.x,e.y)>=G.far)e.state='REMOVED';return;}
     // At its place; when that stays out of reach in a crowd, the place where it is will do
     if(Math.hypot(e.dx-e.x,e.dy-e.y)<5||e.t>e.long&&inside(e.x,e.y,radius())){e.dx=e.x;e.dy=e.y;e.state='DWELLING';e.t=0;}
@@ -164,7 +190,7 @@ function orbEngine(rnd=Math.random){
       if(walk){tx=ux+fx;ty=uy+fy;const w=v/Math.max(1e-6,Math.hypot(tx,ty));tx*=w;ty*=w;}
       else{
         const g=e.g;if(g.sn>1){const dx=g.sx/g.sn-e.x,dy=g.sy/g.sn-e.y,d=Math.hypot(dx,dy);if(d>most){fx+=dx/d*F.cohesion;fy+=dy/d*F.cohesion;}}
-        const d=Math.hypot(e.x,e.y)||1,w=d>G.ri-r-2?-1:d<G.site+path()+r?1:0;fx+=e.x/d*F.edge*w;fy+=e.y/d*F.edge*w;
+        const d=Math.hypot(e.x,e.y)||1,w=d<G.site+path()+r?1:d>edge(e.x,e.y,r)?-1:0;fx+=e.x/d*F.edge*w;fy+=e.y/d*F.edge*w;
         const a=Math.hypot(fx,fy),top=pushed?F.hurry:F.maxSpeed,z=a>top?top/a:1;tx=fx*z;ty=fy*z;
       }
       const k=1-Math.exp(-dt*(walk?F.turn:F.calm));e.nx=e.vx+(tx-e.vx)*k;e.ny=e.vy+(ty-e.vy)*k;
@@ -232,19 +258,46 @@ function orbEngine(rnd=Math.random){
     at(x,y,eye){let best=null,top=0;for(const e of live){if(e.state==='SPAWNING')continue;const [px,py,z]=orbProject(G,e.x,e.y,eye),r=radius()*z;if(z>top&&Math.hypot(px-x,py-r*C.figure.lift*eye.up-y)<r+3){top=z;best=e;}}return best;}
   };
 }
+// The sound of a crash: a soft low drum with a glassy ring, made here (no sound file). Off until somebody switches it on; a browser
+// lets a page make sound only after a click or a key. pan: -1 left, 1 right; near: 1 at the front of the unzoomed picture, less further away
+function orbSound(){
+  const C=CONFIG.sound,Ctx=window.AudioContext||window.webkitAudioContext;let a=null,out=null,echo=null,voices=0,on=false;
+  try{on=!!Ctx&&localStorage.getItem('bots_orbit_sound')==='1';}catch(e){}
+  function open(){
+    if(!a){
+      a=new Ctx();const press=a.createDynamicsCompressor();press.threshold.value=-14;press.ratio.value=6;press.connect(a.destination);out=a.createGain();out.connect(press);
+      // The room: a second of fading noise
+      const n=Math.round(a.sampleRate*1.1),b=a.createBuffer(2,n,a.sampleRate);for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n)**3.5;}
+      echo=a.createConvolver();echo.buffer=b;const wet=a.createGain();wet.gain.value=.22;echo.connect(wet);wet.connect(out);
+    }
+    if(a.state==='suspended')a.resume().catch(()=>{});
+  }
+  for(const t of ['pointerdown','keydown'])document.addEventListener(t,()=>{if(on)open();},true);
+  return {able:!!Ctx,get on(){return on;},
+    set(v){on=v&&!!Ctx;try{localStorage.setItem('bots_orbit_sound',on?'1':'0');}catch(e){}if(on)open();else if(a)a.suspend().catch(()=>{});},
+    crash(pan,near){
+      const level=Math.min(C.most,C.level*near**C.fade);if(!on||!a||a.state!=='running'||voices>=C.voices||level<.004)return;
+      const t=a.currentTime+.005,f=C.notes[Math.floor(Math.random()*C.notes.length)],bus=a.createGain(),dull=a.createBiquadFilter(),side=a.createStereoPanner?a.createStereoPanner():null;
+      // Far away is less loud and also duller
+      bus.gain.value=level;dull.type='lowpass';dull.frequency.value=Math.min(9000,900+2100*near);bus.connect(dull);let end=dull;if(side){side.pan.value=Math.max(-1,Math.min(1,pan));dull.connect(side);end=side;}end.connect(out);end.connect(echo);
+      const tone=(type,from,to,slide,vol,long)=>{const o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.setValueAtTime(from,t);o.frequency.exponentialRampToValueAtTime(to,t+slide);
+        g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.006);g.gain.exponentialRampToValueAtTime(.0008,t+long);o.connect(g);g.connect(bus);o.start(t);o.stop(t+long+.02);return o;};
+      const last=tone('sine',f*2.6,f*.62,.16,.9,.5);tone('triangle',f*4,f*3.97,.4,.16,.42);tone('sine',f*8.04,f*7.9,.5,.07,.65).onended=()=>{voices--;end.disconnect();};voices++;return last;
+    }};
+}
 // The picture: one element that lives as long as the page and moves into the card after every redraw of the overview
 function orbStage(){
   const C=CONFIG,Z=C.zoom,E=orbEngine(),el=document.createElement('div'),still=window.matchMedia('(prefers-reduced-motion:reduce)');
   el.className='bo-stage';el.tabIndex=0;el.setAttribute('role','group');
-  el.innerHTML='<svg class="bo-floor" aria-hidden="true"></svg><canvas></canvas><svg class="bo-svg" role="img"><g></g></svg><svg class="bo-face" aria-hidden="true"></svg><div class="bo-hint"></div>';
-  const [ground,cv,svg,face,hint]=el.children,world=svg.firstElementChild,ctx=cv.getContext('2d'),view={k:1,x:0,y:0},goal={k:1,x:0,y:0},ptr=new Map(),sprites=new Map();
+  el.innerHTML='<svg class="bo-floor" aria-hidden="true"></svg><canvas></canvas><svg class="bo-svg" role="img"><g></g></svg><svg class="bo-face" aria-hidden="true"></svg><div class="bo-hint"></div><button type="button" class="bo-sound"></button>';
+  const [ground,cv,svg,face,hint,horn]=el.children,world=svg.firstElementChild,ctx=cv.getContext('2d'),view={k:1,x:0,y:0},goal={k:1,x:0,y:0},ptr=new Map(),sprites=new Map();
   let raf=0,last=0,seen=true,measure=false,dpr=1,site=['',0],hover='',drag=null,moved=0,mouse=null,ticks=0,settled='',shownSite='';const order=[];
   let angle=0,tilt=0,spin=null,trail=[],sides=['',''],stood='',side=-1;
-  // Painted on the floor: two words in huge letters along the inside of the inner perimeter, as large as fits
+  // Painted on the floor: two words in huge outlined letters along the inside of the inner perimeter, as large as fits
   function letters(){
     const G=E.G,F=C.floor,R=G.ri,r=R*F.at,a=F.arc*Math.PI/360,x=r*Math.sin(a),y=r*Math.cos(a),t=i18n.text('Your website').toLocaleUpperCase(i18n.language||'en');
     ground.setAttribute('viewBox',[-R,-R,2*R,2*R].join(' '));ground.style.width=ground.style.height=2*R*F.sharp+'px';
-    ground.innerHTML='<path id="bo-arc" fill="none" d="M'+-x+' '+y+'A'+r+' '+r+' 0 '+(F.arc>180?1:0)+' 0 '+x+' '+y+'"/><text text-anchor="middle" style="fill:'+F.color+';font-size:100px;letter-spacing:'+F.gap+'em"><textPath href="#bo-arc" startOffset="50%">'+escapeHtml(t)+'</textPath></text>';
+    ground.innerHTML='<path id="bo-arc" fill="none" d="M'+-x+' '+y+'A'+r+' '+r+' 0 '+(F.arc>180?1:0)+' 0 '+x+' '+y+'"/><text text-anchor="middle" style="fill:'+F.fill+';stroke:'+F.color+';stroke-width:'+F.line+'px;font-size:100px;letter-spacing:'+F.gap+'em"><textPath href="#bo-arc" startOffset="50%">'+escapeHtml(t)+'</textPath></text>';
     const w=ground.lastChild,m=document.createElementNS('http://www.w3.org/2000/svg','text');m.setAttribute('style',w.getAttribute('style'));m.textContent=t;ground.append(m);
     const long=m.getComputedTextLength();m.remove();w.style.fontSize=Math.min(R*F.most,100*2*a*r*.97/(long||1))+'px';
   }
@@ -272,7 +325,19 @@ function orbStage(){
     const u=[m/N,0,-m*FW/2],w=[0,-1/N,FH],Y=w.map((v,i)=>-v*ct-(i===2?d*st:0)),h=w.map((v,i)=>v*st-(i===2?d*ct:0));
     plane(face,u,Y,h);
   }
-  const S={el,engine:E,view,get angle(){return angle;},get tilt(){return tilt;},active:false,get busy(){return ptr.size>0;}};
+  // Every crash since the last frame, heard from where the scene is seen: further away is less loud, zooming in brings it closer
+  function crashes(){
+    const G=E.G,eye=orbEye(G,angle,tilt);for(const c of E.arcs){if(c.heard)continue;c.heard=true;if(!sound.on)continue;
+      const [x,y,z]=orbProject(G,G.R*Math.cos(c.a),G.R*Math.sin(c.a),eye),at=orbHear(G,x*view.k+view.x,y*view.k+view.y,z*view.k);sound.crash(at.pan,at.near);}
+  }
+  const sound=orbSound();horn.hidden=!sound.able||still.matches;
+  function speaker(){
+    const t=i18n.text(sound.on?'Sound off':'Sound on');horn.title=t;horn.setAttribute('aria-label',t);horn.classList.toggle('on',sound.on);
+    horn.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/>'+(sound.on?'<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>':'<path d="M17 9.5l5 5M22 9.5l-5 5"/>')+'</svg>';
+  }
+  horn.addEventListener('click',e=>{e.stopPropagation();sound.set(!sound.on);speaker();if(sound.on)setTimeout(()=>sound.crash(0,1.2),120);});
+  for(const t of ['pointerdown','pointerup','dblclick','keydown'])horn.addEventListener(t,e=>{if(e.key!=='Escape')e.stopPropagation();});
+  const S={el,engine:E,view,sound,get angle(){return angle;},get tilt(){return tilt;},active:false,get busy(){return ptr.size>0;}};
   // A figure as a bitmap, drawn once by drawFigure per colour and size; until a sharper one is ready the previous one is used
   function sprite(e){
     const k=e.g.k,info=KINDS[k],off=!!e.rec?.off,key=k+(off?'!':''),need=E.scale*E.G.front*dpr*view.k,q=[1,1.5,2,3,4,6,8,12].find(v=>v>=need)||12;let s=sprites.get(key);
@@ -312,7 +377,7 @@ function orbStage(){
     if(Math.abs(goal.k-view.k)+Math.abs(goal.x-view.x)/99+Math.abs(goal.y-view.y)/99>.001){for(const q of ['k','x','y'])view[q]+=(goal[q]-view[q])*f;turning=true;}else Object.assign(view,goal);
     if(spin){spin.t+=dt;const u=Math.min(1,spin.t/spin.T);angle=spin.a+spin.d*(1-(1-u)*(1-u));if(spin.dp)tilt=spin.p+spin.dp*(1-(1-u)*(1-u));turning=true;if(u>=1){spin=null;angle%=2*Math.PI;}}
     const t='translate('+view.x.toFixed(2)+' '+view.y.toFixed(2)+') scale('+view.k.toFixed(4)+')';if(world.getAttribute('transform')!==t)world.setAttribute('transform',t);
-    if(!still.matches){settled='';E.step(dt);}else{const sig=JSON.stringify([E.G.W,[...E.groups.values()].map(g=>[g.key,g.target])]);if(sig!==settled){settled=sig;E.settle();}}
+    if(!still.matches){settled='';E.step(dt);crashes();}else{const sig=JSON.stringify([E.G.W,[...E.groups.values()].map(g=>[g.key,g.target])]);if(sig!==settled){settled=sig;E.settle();}}
     if(mouse&&++ticks%12===0)under();
     draw();if(!still.matches||turning)raf=requestAnimationFrame(frame);
   }
@@ -375,13 +440,13 @@ function orbStage(){
   });
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.active){e.stopPropagation();activate(false);}},true);
   document.addEventListener('pointerdown',e=>{if(S.active&&!el.contains(e.target))activate(false);},true);
-  document.addEventListener('visibilitychange',kick);still.addEventListener?.('change',kick);
+  document.addEventListener('visibilitychange',kick);still.addEventListener?.('change',()=>{horn.hidden=!sound.able||still.matches;kick();});
   new ResizeObserver(fit).observe(el);
   new IntersectionObserver(es=>{seen=es[es.length-1].isIntersecting;kick();}).observe(el);
   S.light=k=>{hover=k;if(still.matches)kick();};
   // Into the slot of a freshly drawn card. The page layout gives the card its final width only after this, and no resize is
   // reported when that is the width of before: so measure at the next frame, never here
-  S.mount=slot=>{const focus=S.focus;S.focus=false;slot.replaceWith(el);label();measure=true;kick();if(focus)el.focus({preventScroll:true});};
+  S.mount=slot=>{const focus=S.focus;S.focus=false;slot.replaceWith(el);label();speaker();measure=true;kick();if(focus)el.focus({preventScroll:true});};
   // New numbers: only the targets of the simulation change
   S.set=(dom,total,groups,aria)=>{site=[dom,total];picture(dom);el.setAttribute('aria-label',aria);svg.setAttribute('aria-label',aria);S.apply=()=>E.setTargets(orbitTargets(E.G,groups).list);if(E.G)S.apply();measure=true;kick();};
   return S;
@@ -403,8 +468,8 @@ function orbitSite(G,dom,total,shot=''){
   const name='<text class="bo-d" x="0" y="-3" text-anchor="middle">'+escapeHtml(orbShort(dom,Math.max(12,Math.floor(G.ix*1.3/6.4))))+'</text>',{w,low,high}=CONFIG.monitor,h=high-low;
   return ['<rect x="'+-w/2+'" y="'+-high+'" width="'+w+'" height="'+h+'" rx="4" fill="#0B2D4F"/><rect x="'+(4-w/2)+'" y="'+(8-high)+'" width="'+(w-8)+'" height="'+(h-12)+'" rx="2" fill="#dbe7f2"/><circle cx="'+(5-w/2)+'" cy="'+(4-high)+'" r="1.3" fill="#fff"/><circle cx="'+(9.5-w/2)+'" cy="'+(4-high)+'" r="1.3" fill="#fff"/>'
     // With a picture of the website: the number in a bar at the bottom of the screen
-    +(shot?'<image href="'+escapeHtml(shot)+'" x="'+(4-w/2)+'" y="'+(8-high)+'" width="'+(w-8)+'" height="'+(h-12)+'" preserveAspectRatio="xMidYMin slice"/><rect x="'+(4-w/2)+'" y="'+(-low-17)+'" width="'+(w-8)+'" height="13" fill="#0B2D4F" opacity=".84"/>':'')
-    +'<text class="bo-c" x="0" y="'+(shot?-low-6.6:8-high+(h-12)/2+5.5)+'" text-anchor="middle"'+(shot?' style="fill:#fff;font-size:11px"':'')+'>'+num(total)+'</text>'+name,
+    +(shot?'<image href="'+escapeHtml(shot)+'" x="'+(4-w/2)+'" y="'+(8-high)+'" width="'+(w-8)+'" height="'+(h-12)+'" preserveAspectRatio="xMidYMin slice"/><rect x="'+(4-w/2)+'" y="'+(-low-17)+'" width="'+(w-8)+'" height="13" fill="#0B2D4F" opacity=".5"/>':'')
+    +'<text class="bo-c" x="0" y="'+(shot?-low-6.6:8-high+(h-12)/2+5.5)+'" text-anchor="middle"'+(shot?' style="fill:#fff;font-size:11px;paint-order:stroke;stroke:#0B2D4F;stroke-width:1.6px;stroke-linejoin:round"':'')+'>'+num(total)+'</text>'+name,
     '<rect x="'+-w/2+'" y="'+-high+'" width="'+w+'" height="'+h+'" rx="4" fill="#0B2D4F"/><rect x="-13" y="'+(9-high)+'" width="26" height="'+(h-18)+'" rx="3" fill="#1b4468"/>'+[0,1,2].map(i=>'<path d="M-7 '+(14.5-high+i*5)+'H7" stroke="#0B2D4F" stroke-width="1.6" stroke-linecap="round"/>').join('')+name];
 }
 // A card per kind below the picture, so the way in stays free on every side
@@ -452,6 +517,7 @@ const style=document.createElement('style');style.textContent=`
 .bo-stage{position:relative;height:360px;margin:6px 0 8px;overflow:hidden;border-radius:8px;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}.bo-stage.on{cursor:grab;touch-action:none;box-shadow:inset 0 0 0 1.5px #007F79}.bo-stage.drag{cursor:grabbing}.bo-stage:focus{outline:0}.bo-stage:focus-visible{outline:2px solid #007F79;outline-offset:1px}
 .bo-geo{display:flex;align-items:center;gap:6px}.bo-floor text{font-family:'Arial Black','Helvetica Neue',Impact,Arial,sans-serif;font-weight:900}
 .bo-box .bo-stage svg.bo-floor,.bo-box .bo-stage svg.bo-face{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;overflow:visible;pointer-events:none}
+.bo-sound{position:absolute;left:8px;bottom:6px;display:flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:1px solid #cfd8e1;border-radius:8px;background:rgba(255,255,255,.92);color:#52606d;cursor:pointer}.bo-sound[hidden]{display:none}.bo-sound:hover,.bo-sound.on{color:#007F79;border-color:#007F79}.bo-sound:focus-visible{outline:2px solid #007F79;outline-offset:1px}
 .bo-stage canvas,.bo-stage .bo-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .bo-hint{position:absolute;right:8px;bottom:6px;max-width:calc(100% - 16px);padding:2px 8px;border-radius:5px;background:rgba(255,255,255,.88);color:#52606d;font-size:11.5px;pointer-events:none}.bo-stage:not(.on) .bo-hint{opacity:0;transition:opacity .15s}.bo-stage:hover .bo-hint,.bo-stage:focus-visible .bo-hint{opacity:1}@media(hover:none){.bo-stage .bo-hint{opacity:1}}
 .bo-legend{display:block;width:100%;height:auto}
@@ -472,7 +538,7 @@ function paint(){
   if(!STATE.orb){STATE.orb=orbStage();tips(STATE.orb.el);}
   STATE.orb.set(data.site||'',total,groups,(data.site||'')+': '+groups.map(q=>i18n.text(KINDS[q.k][0])+' '+q.ips.length).join(', '));STATE.orb.mount(box.querySelector('.bo-slot'));
 }
-window.BotsOrbit={version:'0.8.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
+window.BotsOrbit={version:'0.9.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
   const first=!last;last={root,data};paint();
   if(first)new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(()=>{const w=last.root.querySelector('.bo-box')?.clientWidth;if(w&&w!==width)paint();},120);}).observe(root);
 }};

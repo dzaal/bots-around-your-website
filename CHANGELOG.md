@@ -1,3 +1,7 @@
+## 0.9.0 – 2026-12-26
+
+Made with Web Audio, no sound files. Left is left, far away is softer and duller. Visitors and good bots stroll about and stay off the letters.
+
 ## 0.8.0 – 2026-12-24
 
 Point at a bot to see where it comes from.
