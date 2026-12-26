@@ -1,3 +1,7 @@
+## 1.4.0 – 2026-12-26
+
+Every kind of good bot has its own face: a magnifying glass, a spark, a headset, a graduation cap, a chart, hearts and a heartbeat.
+
 ## 1.3.0 – 2026-12-26
 
 The space bar pauses everything, so a bot in flight can be pointed at.

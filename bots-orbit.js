@@ -1,4 +1,4 @@
-/* Bots around your website 1.3.0: 3D, the space bar pauses everything
+/* Bots around your website 1.4.0: 3D, every kind of good bot has its own face
    https://github.com/dzaal/bots-around-your-website · MIT License · Copyright (c) 2026 Dirk Zaal
    BotsOrbit.draw(element, data) draws it; call it again with new data and the figures come and go. */
 (function(){'use strict';
@@ -439,7 +439,7 @@ function orbStage(){
     if(!s)sprites.set(key,s={img:null,q:0});
     if(s.q!==q){s.q=q;const im=new Image(),px=Math.round(24*q);
       im.onload=()=>{if(s.q!==q)return;const c=document.createElement('canvas');c.width=c.height=px;c.getContext('2d').drawImage(im,0,0,px,px);s.img=c;kick();};
-      im.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="'+px+'" height="'+px+'" viewBox="0 0 24 24">'+drawFigure(12,14,info[1],k==='visitors'?'visitor':info[2]?'good':'bad',1)
+      im.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="'+px+'" height="'+px+'" viewBox="0 0 24 24">'+drawFigure(12,14,info[1],k==='visitors'?'visitor':info[2]?'good':'bad',1,k)
         +(off?'<path d="M5 5l14 14M19 5l-14 14" stroke="#c23946" stroke-width="2.4" stroke-linecap="round"/>':'')+'</svg>');}
     return s.img;
   }
@@ -607,7 +607,7 @@ function orbitSite(G,dom,total,shot=''){
 function orbitLegend(groups,W){
   const n=Math.max(1,Math.min(groups.length,Math.floor((W+8)/(W<440?150:178)))),cw=(W-2-(n-1)*8)/n,h=39,wide=cw>165,f=v=>v.toFixed(1),H=Math.ceil(groups.length/n)*(h+6)-4;let g='';
   groups.forEach((q,i)=>{const x=1+(i%n)*(cw+8),y=1+Math.floor(i/n)*(h+6),[name,c,ok]=KINDS[q.k],sub=q.off?i18n.format('{n} blocked',{n:num(q.off)}):i18n.format('{n} requests',{n:num(q.req)});
-    g+='<g class="bo-card" data-g="'+q.k+'"><rect x="'+f(x)+'" y="'+f(y)+'" width="'+f(cw)+'" height="'+h+'" rx="6" fill="#fff" stroke="'+c+'" stroke-opacity=".6"/>'+drawFigure(x+15,y+h/2+2,c,q.k==='visitors'?'visitor':ok?'good':'bad',1)
+    g+='<g class="bo-card" data-g="'+q.k+'"><rect x="'+f(x)+'" y="'+f(y)+'" width="'+f(cw)+'" height="'+h+'" rx="6" fill="#fff" stroke="'+c+'" stroke-opacity=".6"/>'+drawFigure(x+15,y+h/2+2,c,q.k==='visitors'?'visitor':ok?'good':'bad',1,q.k)
       +'<text class="bo-n'+(wide?'':' sm')+'" x="'+f(x+29)+'" y="'+f(y+h/2-2)+'">'+escapeHtml(orbShort(i18n.text(name),wide?21:18))+'<title>'+escapeHtml(i18n.text(name))+'</title></text><text class="bo-s'+(q.off?' off':'')+'" x="'+f(x+29)+'" y="'+f(y+h/2+10)+'">'+escapeHtml(orbShort(sub,wide?20:14))+'</text>'
       +'<text class="bo-v" x="'+f(x+cw-8)+'" y="'+f(y+h/2+11)+'" text-anchor="end" style="fill:'+c+'">'+num(q.ips.length)+'</text></g>';});
   return '<svg class="bo-legend" viewBox="0 0 '+W+' '+H+'" height="'+H+'">'+g+'</svg>';
@@ -616,16 +616,32 @@ function orbitLight(k,figure){
   if((STATE.orbLight||'')===k)return;STATE.orbLight=k;STATE.orb?.light(figure?'':k);
   for(const s of document.querySelectorAll('.bo-legend')){s.classList.toggle('hov',!!k);s.querySelectorAll('[data-g]').forEach(x=>x.classList.toggle('on',!!k&&x.dataset.g===k));}
 }
-function drawFigure(x,y,col,kind,s){
+function drawFigure(x,y,col,kind,s,who=''){
   const f=v=>v.toFixed(1),k=s||1,P=(dx,dy)=>f(x+dx*k)+','+f(y+dy*k),ink='#1e293b';
   if(kind==='visitor')return '<circle cx="'+f(x)+'" cy="'+f(y-4*k)+'" r="'+f(3.3*k)+'" fill="#fff" fill-opacity=".5" stroke="'+col+'" stroke-width="1.8"/><path d="M'+P(-6,7)+' Q'+P(-6,0)+' '+P(0,0)+' Q'+P(6,0)+' '+P(6,7)+' Z" fill="#fff" fill-opacity=".5" stroke="'+col+'" stroke-width="1.8" stroke-linejoin="round"/>';
-  const bad=kind==='bad';
-  return '<path d="M'+P(0,-7.4)+' V'+f(y-9.6*k)+'" stroke="'+col+'" stroke-width="1.3" stroke-linecap="round"/><circle cx="'+f(x)+'" cy="'+f(y-10.5*k)+'" r="'+f(1.3*k)+'" fill="'+col+'"/>'
-    +'<rect x="'+f(x-9.2*k)+'" y="'+f(y-3.6*k)+'" width="'+f(2.4*k)+'" height="'+f(5*k)+'" rx="1" fill="'+col+'"/><rect x="'+f(x+6.8*k)+'" y="'+f(y-3.6*k)+'" width="'+f(2.4*k)+'" height="'+f(5*k)+'" rx="1" fill="'+col+'"/>'
-    +'<rect x="'+f(x-7.2*k)+'" y="'+f(y-7.6*k)+'" width="'+f(14.4*k)+'" height="'+f(13*k)+'" rx="'+f(3.2*k)+'" fill="'+col+'"/><rect x="'+f(x-5.1*k)+'" y="'+f(y-5.6*k)+'" width="'+f(10.2*k)+'" height="'+f(8.8*k)+'" rx="'+f(2.2*k)+'" fill="#fff" fill-opacity=".95"/>'
-    +'<circle cx="'+f(x-2.2*k)+'" cy="'+f(y-2.1*k)+'" r="'+f(1.2*k)+'" fill="'+ink+'"/><circle cx="'+f(x+2.2*k)+'" cy="'+f(y-2.1*k)+'" r="'+f(1.2*k)+'" fill="'+ink+'"/>'
-    +(bad?'<path d="M'+P(-3.7,-4.6)+' l'+f(2.4*k)+','+f(1.2*k)+' M'+P(3.7,-4.6)+' l'+f(-2.4*k)+','+f(1.2*k)+'" stroke="'+ink+'" stroke-width=".9" stroke-linecap="round" fill="none"/><path d="M'+P(-2,1.9)+' Q'+P(0,.6)+' '+P(2,1.9)+'" stroke="'+ink+'" stroke-width=".9" fill="none" stroke-linecap="round"/>'
-      :'<path d="M'+P(-2.1,.5)+' Q'+P(0,2.4)+' '+P(2.1,.5)+'" stroke="'+ink+'" stroke-width=".9" fill="none" stroke-linecap="round"/>');
+  const bad=kind==='bad',own=kind==='good'?who:'',dot=(dx,dy,r,c,more='')=>'<circle cx="'+f(x+dx*k)+'" cy="'+f(y+dy*k)+'" r="'+f(r*k)+'" fill="'+c+'"'+more+'/>',box=(dx,dy,w,h,r,c)=>'<rect x="'+f(x+dx*k)+'" y="'+f(y+dy*k)+'" width="'+f(w*k)+'" height="'+f(h*k)+'" rx="'+f(r*k)+'" fill="'+c+'"/>';
+  // A line and a filled shape; points relative to the middle of the figure: [letter, dx, dy, ...]
+  const d=q=>q.map(([l,...n])=>{let o=l;for(let i=0;i<n.length;i+=2)o+=' '+P(n[i],n[i+1]);return o;}).join(' '),line=(q,w=.9,c=ink)=>'<path d="'+d(q)+'" stroke="'+c+'" stroke-width="'+f(w*k)+'" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',shape=(q,c)=>'<path d="'+d(q)+'Z" fill="'+c+'"/>';
+  const stalk=line([['M',0,-7.4],['L',0,-9.6]],1.3,col),eye=(dx,r=1.2)=>dot(dx,-2.1,r,ink),eyes=eye(-2.2)+eye(2.2),smile=line([['M',-2.1,.5],['Q',0,2.4,2.1,.5]]),grin=shape([['M',-2.5,.2],['Q',0,.7,2.5,.2],['Q',2,2.7,0,2.7],['Q',-2,2.7,-2.5,.2]],ink);
+  // [on the head, face, before everything]
+  const [top,face,over]={
+    // Search engines: looks through a magnifying glass
+    search:()=>[stalk+dot(0,-10.5,1.3,col),eye(-2.6)+line([['M',-2.9,1.1],['Q',-1.2,2.5,.6,1.5]]),line([['M',4.9,.8],['L',8.6,5]],2.1,ink)+dot(2.6,-1.8,3.5,'#e0f2fe',' stroke="'+ink+'" stroke-width="'+f(1.1*k)+'"')+dot(2.6,-1.6,1.7,ink)+dot(3.2,-2.3,.55,'#fff')],
+    // AI search engines: a spark on the head, eyes that look up at it
+    ai_search:()=>[line([['M',0,-7.4],['L',0,-8.4]],1.3,col)+shape([['M',0,-13.6],['Q',.6,-10.8,3.4,-10.2],['Q',.6,-9.6,0,-6.8],['Q',-.6,-9.6,-3.4,-10.2],['Q',-.6,-10.8,0,-13.6]],'#f59e0b'),[-2.2,2.2].map(a=>dot(a,-2.2,1.7,ink)+dot(a+.3,-2.9,.65,'#fff')).join('')+line([['M',-1.4,1.1],['Q',0,2.2,1.4,1.1]]),''],
+    // AI assistants: a headset, talking
+    ai_user:()=>[line([['M',-8,-3],['Q',-8,-10.6,0,-10.6],['Q',8,-10.6,8,-3]],1.5,ink),eyes+grin,box(-10.2,-4.4,3.4,6.4,1.5,ink)+box(6.8,-4.4,3.4,6.4,1.5,ink)+line([['M',-8.6,2],['Q',-8.4,6.4,-3.4,6.4]],1.1)+dot(-2.6,6.4,1.4,ink)],
+    // AI training: a student with a cap and glasses
+    ai_training:()=>['',eye(-2.3,.9)+eye(2.3,.9)+[-2.3,2.3].map(a=>dot(a,-2.1,1.95,'none',' stroke="'+ink+'" stroke-width="'+f(.75*k)+'"')).join('')+line([['M',-.4,-2.1],['L',.4,-2.1]],.75)+line([['M',-1.6,1.4],['Q',0,2.5,1.6,1.4]]),shape([['M',-4.6,-8.6],['L',4.6,-8.6],['L',4.6,-6.2],['Q',0,-5,-4.6,-6.2]],ink)+shape([['M',0,-12.8],['L',9.4,-9.4],['L',0,-6.4],['L',-9.4,-9.4]],ink)+line([['M',0,-9.6],['L',7,-8.6],['L',7,-5]],.8,'#f59e0b')+dot(7,-4.4,1.1,'#f59e0b')],
+    // SEO & marketing: a rising chart on the head, and a wink
+    seo:()=>[box(-5.4,-10,2.8,3,.5,col)+box(-1.4,-11.8,2.8,5,.5,col)+box(2.6,-13.6,2.8,7,.5,col),eye(-2.2,1.3)+line([['M',1,-1.8],['Q',2.3,-3.3,3.6,-1.8]],1)+line([['M',-2.2,.7],['Q',.6,2.9,2.7,-.1]],1),''],
+    // Social previews: in love
+    social:()=>[stalk+heart(0,-10.9,1.5),heart(-2.3,-2.1,.95)+heart(2.3,-2.1,.95)+grin,''],
+    // Services & monitors: sends a signal, with a heartbeat for a mouth
+    service:()=>[stalk+dot(0,-10.1,1.2,col)+[1,-1].map(m=>line([['M',2.4*m,-11.9],['Q',3.5*m,-10.1,2.4*m,-8.3]],1.1,col)+line([['M',4.5*m,-13.2],['Q',6.4*m,-10.1,4.5*m,-7.9]],1.1,col)).join(''),box(-3.2,-3.4,1.9,2.4,.6,ink)+box(1.3,-3.4,1.9,2.4,.6,ink)+line([['M',-3.9,1.4],['L',-1.7,1.4],['L',-.8,-.1],['L',.5,2.6],['L',1.4,1.4],['L',3.9,1.4]],.85),'']
+  }[own]?.()||[stalk+dot(0,-10.5,1.3,col),eyes+(bad?line([['M',-3.7,-4.6],['L',-1.3,-3.4],['M',3.7,-4.6],['L',1.3,-3.4]])+line([['M',-2,1.9],['Q',0,.6,2,1.9]]):smile),''];
+  function heart(dx,dy,q){return shape([['M',dx,dy+1.7*q],['C',dx-2.9*q,dy-.4*q,dx-1.5*q,dy-2.4*q,dx,dy-.8*q],['C',dx+1.5*q,dy-2.4*q,dx+2.9*q,dy-.4*q,dx,dy+1.7*q]],'#e11d48');}
+  return top+box(-9.2,-3.6,2.4,5,1,col)+box(6.8,-3.6,2.4,5,1,col)+box(-7.2,-7.6,14.4,13,3.2,col)+'<rect x="'+f(x-5.1*k)+'" y="'+f(y-5.6*k)+'" width="'+f(10.2*k)+'" height="'+f(8.8*k)+'" rx="'+f(2.2*k)+'" fill="#fff" fill-opacity=".95"/>'+face+over;
 }
 
 // Name, flag and country, kind, requests
@@ -669,7 +685,7 @@ function paint(){
   if(!STATE.orb){STATE.orb=orbStage();tips(STATE.orb.el);}
   STATE.orb.set(data.site||'',total,groups,(data.site||'')+': '+groups.map(q=>i18n.text(KINDS[q.k][0])+' '+q.ips.length).join(', '));STATE.orb.mount(box.querySelector('.bo-slot'));
 }
-window.BotsOrbit={version:'1.3.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
+window.BotsOrbit={version:'1.4.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
   const first=!last;last={root,data};paint();
   if(first)new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(()=>{const w=last.root.querySelector('.bo-box')?.clientWidth;if(w&&w!==width)paint();},120);}).observe(root);
 }};

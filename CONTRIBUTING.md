@@ -4,6 +4,7 @@ Ideas are welcome, from another meow to a completely different world.
 
 ## Ideas to start with
 
+- Faces for the bad bots: the good ones have their own already, in `drawFigure()`
 - Other figures: seasons, costumes, pixel art, your own robot
 - Another stage: a planet, a castle with a wall, an aquarium
 - What happens at a crash: sparks, a shield that lights up, a dent
