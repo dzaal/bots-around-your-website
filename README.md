@@ -2,9 +2,9 @@
 
 Every visitor and every bot on your website is a figure. Good bots and people come in, bad bots bounce off.
 
-![Version 0.11.0](docs/preview.png)
+![Version 0.12.0](docs/preview.png)
 
-Version 0.11.0: 3D, zooming in moves the camera forward.
+Version 0.12.0: 3D, hamsters.
 
 ```html
 <div id="orbit"></div>
