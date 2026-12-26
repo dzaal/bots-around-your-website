@@ -9,7 +9,7 @@ Ideas are welcome, from another meow to a completely different world.
 - What happens at a crash: sparks, a shield that lights up, a dent
 - Night mode
 - Bots that meet, talk or queue
-- A better kitten: the sounds are made in `orbSound()`, without sound files
+- Better sounds: nine short recordings, three each for good bots, visitors and crashes, are packed as text in `RECORDINGS`
 - Labels in `classic-2d` that overlap when there are many kinds
 
 ## How

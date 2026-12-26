@@ -1,3 +1,7 @@
+## 1.2.0 – 2026-12-26
+
+A server in 3D stands behind the monitor; its lights flash when somebody arrives. Recorded sounds, three of each, picked at random. Who is inside walks slowly to the screen and the server and stays there.
+
 ## 1.1.0 – 2026-12-26
 
 While zoomed in, the right mouse button (or Page Up and Page Down) moves the camera higher or lower.

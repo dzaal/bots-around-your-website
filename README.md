@@ -1,6 +1,6 @@
 # Bots around your website
 
-Every visitor and every bot on your website is a small figure. People and good bots walk in and stroll about. Bad bots fly at your website and bounce off with a zap. Zoom in and you walk between them, and hear them meow.
+Every visitor and every bot on your website is a small figure. People and good bots walk in, up to the screen and the server behind it, whose lights flash when somebody arrives. Bad bots fly at your website and bounce off with a zap. Zoom in and you walk between them, and hear them.
 
 ![The animation](docs/preview.webp)
 
@@ -18,7 +18,7 @@ I build server software. This picture began as a question about my own servers: 
 
 **Hunt them.** Once you can recognise the bad ones, you can stop them: show them a human check, or block them on the whole server.
 
-That became the Bot Blocker in RootPatrol. It had charts and tables, and they were right, but you could not *see* what was going on. So I drew it: your website in the middle, the good ones walking in, the bad ones hitting the wall. The first version was flat, with square heads. Then they got faces, a floor to walk on, a camera, and sound. Now the good bots meow.
+That became the Bot Blocker in RootPatrol. It had charts and tables, and they were right, but you could not *see* what was going on. So I drew it: your website in the middle, the good ones walking in, the bad ones hitting the wall. The first version was flat, with square heads. Then they got faces, a floor to walk on, a camera, and sound. Now they gather around a server with flashing lights.
 
 The hunting stays in RootPatrol. The picture is for everybody.
 
