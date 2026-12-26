@@ -4,10 +4,32 @@
 body{margin:0;background:#f1f5f9;color:#0b2d4f;font:15px/1.5 system-ui,sans-serif}main{max-width:1100px;margin:0 auto;padding:20px}h1{margin:0 0 4px;font-size:26px}p{margin:0 0 14px;color:#475569}
 nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}button,label{padding:7px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:inherit;font:inherit;cursor:pointer}button[aria-pressed=true]{background:#0b2d4f;color:#fff}
 #orbit{padding:12px;border:1px solid #e2e8f0;border-radius:12px;background:#fff}#error{color:#b32620}
+.text{max-width:720px;margin-top:28px}.text h2{margin:0 0 8px;font-size:20px}.text ul{margin:0 0 14px;padding-left:20px;color:#475569}.text strong{color:#0b2d4f}.promo{max-width:none;padding:18px 22px;border-radius:12px;background:#0b2d4f;color:#fff}.promo p,.promo ul{color:#dbe7f2}.promo strong,.promo a{color:#fff}
 </style></head><body><main>
 <h1>Bots around your website</h1><p>Every figure is one visitor or bot. The data is made up: see the files in <code>data/</code>.</p>
 <nav><button data-file="example" aria-pressed="true">Ordinary day</button><button data-file="quiet">Quiet night</button><button data-file="attack">Under attack</button><label><input type="checkbox" id="live"> Let the numbers change</label></nav>
 <div id="orbit"></div><p id="error"></p>
+<section class="text">
+<h2>How it started</h2>
+<p>I build server software. This picture began as a question about my own servers: who are all these visitors, and how many of them are people?</p>
+<p><strong>Understand them.</strong> The answer was in the access logs, in thousands of lines nobody reads. So I wrote software that reads them every five minutes, for every website on the server.</p>
+<p><strong>Give them a name.</strong> A search engine is not a password guesser, and an AI crawler is not a customer. Every bot got a category: search, AI, SEO, social media, monitoring, attack tools, fake browsers. Some lie about who they are, so a "Googlebot" has to prove it.</p>
+<p><strong>Follow them in time.</strong> One request says little. A pattern says a lot: who comes back every night, who asks for hundreds of pages that do not exist, who tries one password after another.</p>
+<p><strong>Hunt them.</strong> Once you can recognise the bad ones, you can stop them: show them a human check, or block them on the whole server.</p>
+<p>That became the Bot Blocker in RootPatrol. It had charts and tables, and they were right, but you could not <em>see</em> what was going on. So I drew it: your website in the middle, the good ones walking in, the bad ones hitting the wall. The first version was flat, with square heads. Then they got faces, a floor to walk on, a camera, and sound. Now they gather around a server with flashing lights.</p>
+<p>The hunting stays in RootPatrol. The picture is for everybody.</p>
+</section>
+<section class="text promo">
+<h2>RootPatrol for Plesk</h2>
+<p>Do you run a Plesk server? Then you can see your own bots in this picture, and do something about them.</p>
+<ul>
+  <li><strong>Bot Blocker</strong>: finds request floods, password guessers, vulnerability scanners, fake search engines and aggressive crawlers. It starts in log-only mode, so nobody is blocked until you say so</li>
+  <li><strong>Malware hunting</strong>: scans files and databases, checks WordPress against the official checksums, and puts findings in quarantine</li>
+  <li><strong>Uptime Monitor</strong>: checks your websites, sends a mail when one goes down, and gives each its own status page</li>
+  <li><strong>Reputation</strong>: shows which security vendors flag a domain, and helps you to get it delisted</li>
+</ul>
+<p><a href="https://microscience.nl/rootpatrol/">See what RootPatrol does</a> · <a href="https://microscience.nl/rootpatrol/bot-blocker/">Bot Blocker</a> · <a href="https://github.com/dzaal/RootPatrol-for-Plesk/releases/latest">Download for Plesk</a></p>
+</section>
 </main>
 <script src="bots-orbit.js"></script>
 <script>

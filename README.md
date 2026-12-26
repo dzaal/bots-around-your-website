@@ -88,7 +88,7 @@ The history here was rebuilt from its real versions and has the dates on which t
 
 | Branch | What it is |
 | --- | --- |
-| `main` | 3D with camera, sound and kittens |
+| `main` | 3D with camera, sound and a server with lights |
 | `hamsters` | Good bots squeak like hamsters |
 | `beeps` | Good bots beep like a virtual pet |
 | `3d-silent` | 3D without sound |

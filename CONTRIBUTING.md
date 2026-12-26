@@ -1,6 +1,6 @@
 # Make it cooler
 
-Ideas are welcome, from another meow to a completely different world.
+Ideas are welcome, from another sound to a completely different world.
 
 ## Ideas to start with
 
