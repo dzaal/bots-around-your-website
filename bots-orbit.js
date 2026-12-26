@@ -1,4 +1,4 @@
-/* Bots around your website 1.0.0: 3D, good bots meow like a kitten
+/* Bots around your website 1.1.0: 3D, the right mouse button moves the camera up and down
    https://github.com/dzaal/bots-around-your-website · MIT License · Copyright (c) 2026 Dirk Zaal
    BotsOrbit.draw(element, data) draws it; call it again with new data and the figures come and go. */
 (function(){'use strict';
@@ -37,7 +37,7 @@ const CONFIG={
   talk:{level:.022,pet:.26,fade:1.05,most:.13,voices:5,gap:.09,chat:[.5,2.4],note:.042,person:[105,190],meow:{ai_training:640,service:710,ai_search:790,search:870,seo:960,social:1060,ai_user:1170},
     notes:{password_guessers:[932,740],tool:[1047,784,740],headless:[1175,831],imitation:[1245,1175,880],library:[1397,988],empty:[880,622],other:[1319,1047]}},
   turn:{stop:1.2,max:7,key:.35,low:.12,high:1.45,tilt:.006},// low, high: how far it tilts, radians; tilt: per pixel; a release lets the scene turn on and slow down to nothing (easeOutQuad) in stop seconds
-  zoom:{max:6,near:.1,wheel:.0016,ease:9,click:5} /* the camera goes forward to what is below the pointer: max times lower, and never closer than near of its first distance */};
+  zoom:{max:6,near:.1,low:.1,wheel:.0016,ease:9,click:5} /* the camera goes forward to what is below the pointer: max times lower, and never closer than near of its first distance */};
 // The perimeters are circles on the ground, seen in perspective. Ground: 0,0 is the website, y points to the viewer of the first
 // picture, 1 unit = 1 pixel at the centre. Such a circle is an ellipse on the screen whose centre lies below that of the disk
 function orbGeometry(W){
@@ -49,9 +49,9 @@ function orbGeometry(W){
 }
 // How the scene is seen: turned by angle a around the website and tilted by t around the horizontal axis through it (0 = the first
 // picture, a quarter turn = straight from above). The disk stays in the middle and, seen from above, becomes small enough for the picture
-// cam: how far the camera went from its first place, to the right, down and forward. It keeps looking in the same direction
+// cam: how far the camera went from its first place, to the right, down and forward, and up: straight up from the ground. It keeps looking in the same direction
 function orbEye(G,a=0,t=0,cam=null){
-  const e={px:cam?cam.x:0,pv:cam?cam.y:0,f:cam?cam.f:0,c:Math.cos(a),s:Math.sin(a),ct:Math.cos(t),st:Math.sin(t),fit:1,x:0,y:0},k=e.k=G.k*(1-Math.max(0,Math.sin(t))),at=y=>{const z=G.D/(G.D-y*e.ct);return G.sky+(k+y*e.st)*z;},top=at(-G.R),end=at(G.R);
+  const up=cam?.up||0,e={px:cam?cam.x:0,pv:cam?cam.y-up*Math.cos(t):0,f:cam?cam.f-up*Math.sin(t):0,c:Math.cos(a),s:Math.sin(a),ct:Math.cos(t),st:Math.sin(t),fit:1,x:0,y:0},k=e.k=G.k*(1-Math.max(0,Math.sin(t))),at=y=>{const z=G.D/(G.D-y*e.ct);return G.sky+(k+y*e.st)*z;},top=at(-G.R),end=at(G.R);
   e.fit=Math.min(1,(G.H-28)/(end-top));e.y=G.oy-e.fit*(top+end)/2;e.x=G.cx*(1-e.fit);
   // Height of the camera above the ground, now and at its first place
   e.high0=e.ct*k+e.st*G.D;e.high=e.high0-e.ct*e.pv-e.st*e.f;return e;
@@ -333,7 +333,7 @@ function orbStage(){
   const C=CONFIG,Z=C.zoom,E=orbEngine(),el=document.createElement('div'),still=window.matchMedia('(prefers-reduced-motion:reduce)');
   el.className='bo-stage';el.tabIndex=0;el.setAttribute('role','group');
   el.innerHTML='<svg class="bo-floor" aria-hidden="true"></svg><canvas></canvas><svg class="bo-svg" role="img"><g></g></svg><svg class="bo-face" aria-hidden="true"></svg><canvas class="bo-near"></canvas><div class="bo-hint"></div><button type="button" class="bo-sound"></button>';
-  const [ground,cv,svg,face,cv2,hint,horn]=el.children,world=svg.firstElementChild,back=cv.getContext('2d'),fore=cv2.getContext('2d'),view={k:1,x:0,y:0,f:0},goal={x:0,y:0,f:0},look=(cam=view)=>orbEye(E.G,angle,tilt,cam),ptr=new Map(),sprites=new Map();
+  const [ground,cv,svg,face,cv2,hint,horn]=el.children,world=svg.firstElementChild,back=cv.getContext('2d'),fore=cv2.getContext('2d'),view={k:1,x:0,y:0,f:0,up:0},goal={x:0,y:0,f:0,up:0},look=(cam=view)=>orbEye(E.G,angle,tilt,cam),ptr=new Map(),sprites=new Map();
   let raf=0,last=0,seen=true,measure=false,dpr=1,site=['',0],hover='',drag=null,moved=0,mouse=null,ticks=0,settled='',shownSite='';const order=[];
   let angle=0,tilt=0,spin=null,trail=[],sides=['',''],stood='',side=-1;
   // Painted on the floor: two words in huge outlined letters along the inside of the inner perimeter, as large as fits
@@ -346,7 +346,7 @@ function orbStage(){
   }
   // The monitor: its body (the outline of a slab) in the picture, its front or back as an element in true perspective, sharp when zoomed
   function stand(eye){
-    const G=E.G,M=C.monitor,key=[angle.toFixed(4),tilt.toFixed(4),view.x.toFixed(2),view.y.toFixed(2),view.f.toFixed(2)].join();if(key===stood)return;const fresh=!stood;stood=key;
+    const G=E.G,M=C.monitor,key=[angle.toFixed(4),tilt.toFixed(4),view.x.toFixed(2),view.y.toFixed(2),view.f.toFixed(2),view.up.toFixed(2)].join();if(key===stood)return;const fresh=!stood;stood=key;
     const {c,s}=eye,t=M.angle*Math.PI/180,ct=Math.cos(t),st=Math.sin(t),f=v=>v.toFixed(2);
     // A point of the plane (u to the right, w up along it, d behind it) on the screen
     const at=(u,w,d)=>orbProject(G,u,-w*ct-d*st,eye,w*st-d*ct),foot=orbProject(G,0,0,eye),q=[at(-1,M.low,0),at(1,M.low,0),at(0,M.high,0)],turned=(q[1][0]-q[0][0])*(q[2][1]-q[0][1])-(q[1][1]-q[0][1])*(q[2][0]-q[0][0])>0?1:0;
@@ -389,7 +389,7 @@ function orbStage(){
   horn.addEventListener('click',e=>{e.stopPropagation();sound.set(!sound.live);speaker();if(sound.on)setTimeout(()=>sound.crash(0,1.2),120);});
   for(const t of ['pointerdown','pointerup','dblclick','keydown'])horn.addEventListener(t,e=>{if(e.key!=='Escape')e.stopPropagation();});
   let big=1;
-  const S={el,engine:E,view,sound,look,get angle(){return angle;},get tilt(){return tilt;},active:false,get busy(){return ptr.size>0;}};
+  const S={el,engine:E,view,sound,look,get angle(){return angle;},get tilt(){return tilt;},active:false,get busy(){return ptr.size>0||!!lift;}};
   // A figure as a bitmap, drawn once by drawFigure per colour and size; until a sharper one is ready the previous one is used
   function sprite(e){
     const k=e.g.k,info=KINDS[k],off=!!e.rec?.off,key=k+(off?'!':''),need=E.scale*Math.max(E.G.front,big)*dpr,q=[1,1.5,2,3,4,6,8,12].find(v=>v>=need)||12;let s=sprites.get(key);
@@ -427,7 +427,7 @@ function orbStage(){
     if(measure){raf=1;fit();raf=0;}if(!E.G)return;
     // A long pause (a hidden tab) does not count: the simulation goes on where it was
     const dt=last?Math.min(.05,(now-last)/1000):1/60,f=1-Math.exp(-dt*Z.ease);last=now;let turning=false;
-    if(Math.abs(goal.f-view.f)+Math.abs(goal.x-view.x)+Math.abs(goal.y-view.y)>.05){for(const q of ['f','x','y'])view[q]+=(goal[q]-view[q])*f;turning=true;}else Object.assign(view,goal);
+    if(Math.abs(goal.f-view.f)+Math.abs(goal.x-view.x)+Math.abs(goal.y-view.y)+Math.abs(goal.up-view.up)>.05){for(const q of ['f','x','y','up'])view[q]+=(goal[q]-view[q])*f;turning=true;}else Object.assign(view,goal);
     if(spin){spin.t+=dt;const u=Math.min(1,spin.t/spin.T);angle=spin.a+spin.d*(1-(1-u)*(1-u));if(spin.dp)tilt=spin.p+spin.dp*(1-(1-u)*(1-u));turning=true;if(u>=1){spin=null;angle%=2*Math.PI;}}
     if(turning){clamp(goal);clamp(view);}{const e=look();view.k=e.high0/e.high;}
     if(!still.matches){settled='';E.step(dt);noises(dt);}else{const sig=JSON.stringify([E.G.W,[...E.groups.values()].map(g=>[g.key,g.target])]);if(sig!==settled){settled=sig;E.settle();}}
@@ -436,17 +436,22 @@ function orbStage(){
   }
   function fit(){
     measure=false;const W=Math.round(el.clientWidth);if(!W)return;const d=Math.min(2,window.devicePixelRatio||1);
-    if(E.G?.W!==W){E.setGeometry(orbGeometry(W));tilt=tilted(tilt);Object.assign(goal,{x:0,y:0,f:0});Object.assign(view,goal,{k:1});el.style.height=E.G.H+'px';svg.setAttribute('viewBox','0 0 '+W+' '+E.G.H);shownSite='';if(S.apply)S.apply();}
+    if(E.G?.W!==W){E.setGeometry(orbGeometry(W));tilt=tilted(tilt);Object.assign(goal,{x:0,y:0,f:0,up:0});Object.assign(view,goal,{k:1});el.style.height=E.G.H+'px';svg.setAttribute('viewBox','0 0 '+W+' '+E.G.H);shownSite='';if(S.apply)S.apply();}
     const w=Math.round(W*d),h=Math.round(E.G.H*d);if(cv.width!==w||cv.height!==h){dpr=d;cv.width=cv2.width=w;cv.height=cv2.height=h;draw();}
     const shot=shots.get(site[0])||'',key=E.G.W+'|'+site.join('|')+'|'+shot;if(key!==shownSite){shownSite=key;sides=orbitSite(E.G,site[0],site[1],shot);stood='';}
     kick();
   }
   // Zoom: the camera goes forward to what is below the pointer and keeps looking in the same direction, so what is close grows faster
   // than what is far and passes by. It stays above the ground and between its first place and the scene
-  const home=(cam,s)=>{cam.x*=s;cam.y*=s;cam.f*=s;};
+  const home=(cam,s)=>{cam.x*=s;cam.y*=s;cam.f*=s;cam.up*=s;};
   function clamp(cam){
-    const G=E.G,e=look(cam),down=e.high0-e.high,most=e.high0*(1-1/Z.max);if(down>most)home(cam,most/down);else if(down<0)home(cam,0);
+    const G=E.G,e=look(cam),down=e.high0-e.high+cam.up,most=e.high0*(1-1/Z.max);if(down>most)home(cam,most/down);else if(down<0){cam.y-=down*e.ct;cam.f-=down*e.st;}
     cam.f=Math.max(0,Math.min(G.D*1.2,cam.f));cam.x=Math.max(-G.R,Math.min(G.R,cam.x));
+    // Up to the first height, down to just above the figures, and never so far that the disk leaves the picture; not zoomed in: no other height
+    if(cam.f<1){cam.up=0;return;}
+    const n=look(cam),base=n.high-cam.up,edge=(share,end)=>{const v=((G.H*share-n.y)/n.fit-G.sky)/G.D,q=n.ct*v+n.st,m=n.ct-v*n.st;if(q<.02||m<.02)return null;
+      const t=n.high/q,Y=n.ct*(G.D-n.f-t)+n.st*(v*t+n.pv-n.k);return n.high+(Y-end)*q/m;};
+    const low=Math.max(n.high0*Z.low,Math.min(base,edge(.4,G.ri)??0)),top=Math.min(n.high0,Math.max(base,edge(.6,-G.ri)??n.high0));cam.up=Math.max(low-base,Math.min(top-base,cam.up));
   }
   function zoomAt(x,y,f){
     const G=E.G,e=look(goal);
@@ -454,10 +459,14 @@ function orbStage(){
       let [u,v,t]=orbRay(G,e,x,y);if(!t)[u,v,t]=orbRay(G,e,G.cx,G.oy);
       // On the website itself: go to its screen, not to the ground behind it
       const M=C.monitor,p=orbProject(G,0,0,e),far=G.D/p[2]*e.fit;if(p[3]&&Math.abs(x-p[0])<M.w/2*p[2]&&y<p[1]&&y>p[1]-M.high*p[2]&&far<t)t=far;
-      const d=Math.max(0,t-Math.max(t/f,G.D*Z.near));goal.x+=u*d;goal.y+=v*d;goal.f+=d;
-    }else{const down=e.high0-e.high,k=e.high0/e.high*f;home(goal,k<=1.01||down<.5?0:Math.min(1,e.high0*(1-1/k)/down));}
+      // The height becomes part of the place, so the way forward starts where the camera is
+      const d=Math.max(0,t-Math.max(t/f,G.D*Z.near));goal.x=e.px+u*d;goal.y=e.pv+v*d;goal.f=e.f+d;goal.up=0;
+    }else{const to=G.D-(G.D-goal.f)/f;home(goal,to<G.D*.02?0:Math.min(1,to/goal.f));}
     clamp(goal);kick();
   }
+  // The right button: straight up and down, as fast as what is below the pointer moves along with it
+  let lift=null;
+  function raise(px,far){const e=look(goal);goal.up+=px*far/E.G.D/Math.max(.3,e.ct);clamp(goal);kick();}
   // Two fingers: the ground goes along with them
   function pan(x,y,dx,dy){const G=E.G,e=look(goal),a=orbRay(G,e,x-dx,y-dy),b=orbRay(G,e,x,y);if(!a[2]||!b[2]||goal.f<1)return;for(const [q,i] of [['x',0],['y',1]])goal[q]+=a[i]*a[2]-b[i]*b[2];goal.f+=a[2]-b[2];clamp(goal);}
   const reset=()=>{home(goal,0);kick();};
@@ -476,7 +485,7 @@ function orbStage(){
     if(!dom||shots.has(dom)||!shotUrl)return;shots.set(dom,'');const im=new Image(),url=shotUrl;
     im.onload=()=>{if(im.naturalWidth<50)return;shots.set(dom,url);if(site[0]===dom){measure=true;kick();}};im.src=url;
   }
-  function label(){hint.textContent=i18n.text(S.active?'Scroll to zoom, drag to turn, double-click to reset, Esc to stop':'Drag to turn, click to zoom');}
+  function label(){hint.textContent=i18n.text(S.active?(window.matchMedia('(hover:hover)').matches?'Scroll to zoom, drag to turn, right button for height, double-click to reset, Esc to stop':'Scroll to zoom, drag to turn, double-click to reset, Esc to stop'):'Drag to turn, click to zoom');}
   function activate(on){if(S.active===on)return;S.active=on;el.classList.toggle('on',on);label();if(!on)reset();}
   const point=e=>{const b=cv.getBoundingClientRect(),s=E.G.W/(b.width||1);return [(e.clientX-b.left)*s,(e.clientY-b.top)*s];};
   // The figure below the pointer: its address as a tip, its card in the legend; also when it walks away from a still pointer
@@ -486,16 +495,19 @@ function orbStage(){
     orbitLight(h?h.g.k:'',true);
   }
   const gap=()=>{const [a,b]=[...ptr.values()];return [(a[0]+b[0])/2,(a[1]+b[1])/2,Math.hypot(a[0]-b[0],a[1]-b[1])||1];};
-  el.addEventListener('pointerdown',e=>{if(e.button!==0)return;if(!ptr.size){moved=0;spin=null;trail=[];}ptr.set(e.pointerId,point(e));try{el.setPointerCapture(e.pointerId);}catch(err){}
+  el.addEventListener('contextmenu',e=>{if(S.active)e.preventDefault();});
+  el.addEventListener('pointerdown',e=>{
+    if(e.button===2&&S.active&&!ptr.size){const p=point(e),t=orbRay(E.G,look(),p[0],p[1])[2]||orbRay(E.G,look(),E.G.cx,E.G.oy)[2];lift={id:e.pointerId,y:p[1],far:Math.min(t,E.G.D)};el.classList.add('lift');try{el.setPointerCapture(e.pointerId);}catch(err){}return;}
+    if(e.button!==0||lift)return;if(!ptr.size){moved=0;spin=null;trail=[];}ptr.set(e.pointerId,point(e));try{el.setPointerCapture(e.pointerId);}catch(err){}
     if(ptr.size===2){activate(true);moved=99;drag=gap();}});
   el.addEventListener('pointermove',e=>{
-    const p=point(e),q=ptr.get(e.pointerId);
+    const p=point(e),q=ptr.get(e.pointerId);if(lift?.id===e.pointerId){raise(p[1]-lift.y,lift.far);lift.y=p[1];return;}
     if(!q){if(e.pointerType!=='touch'){mouse=p;under();}return;}
     ptr.set(e.pointerId,p);moved+=Math.hypot(p[0]-q[0],p[1]-q[1]);
     if(ptr.size===2){const n=gap();pan(n[0],n[1],n[0]-drag[0],n[1]-drag[1]);zoomAt(n[0],n[1],n[2]/drag[2]);Object.assign(view,goal);drag=n;}
     else if(ptr.size===1&&moved>Z.click){if(!el.classList.contains('drag')){el.classList.add('drag');under();}twist(p[0]-q[0],p[1]-q[1]);}
   });
-  const up=e=>{if(!ptr.delete(e.pointerId))return;if(!ptr.size){el.classList.remove('drag');if(e.type==='pointerup'&&moved<=Z.click)activate(true);else letGo();}};
+  const up=e=>{if(lift?.id===e.pointerId){lift=null;el.classList.remove('lift');return;}if(!ptr.delete(e.pointerId))return;if(!ptr.size){el.classList.remove('drag');if(e.type==='pointerup'&&moved<=Z.click)activate(true);else letGo();}};
   for(const t of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(t,up);
   el.addEventListener('pointerleave',()=>{under(mouse=null);});
   el.addEventListener('wheel',e=>{if(!S.active)return;e.preventDefault();const [x,y]=point(e);zoomAt(x,y,Math.exp(-e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?300:1)*Z.wheel));},{passive:false});
@@ -504,7 +516,7 @@ function orbStage(){
   el.addEventListener('keydown',e=>{
     if(!S.active){if(e.key==='Enter'||e.key===' '){e.preventDefault();activate(true);}return;}
     const G=E.G,m={ArrowUp:-1,ArrowDown:1}[e.key],t={ArrowLeft:1,ArrowRight:-1}[e.key];
-    if(t)turnBy(t*C.turn.key,still.matches?.01:.5);else if(m)turnBy(0,still.matches?.01:.3,tilted(tilt+m*.15)-tilt);else if(e.key==='+'||e.key==='=')zoomAt(G.W/2,G.H/2,1.3);else if(e.key==='-')zoomAt(G.W/2,G.H/2,1/1.3);else if(e.key==='0'){reset();front();}else return;e.preventDefault();
+    if(t)turnBy(t*C.turn.key,still.matches?.01:.5);else if(m)turnBy(0,still.matches?.01:.3,tilted(tilt+m*.15)-tilt);else if(e.key==='+'||e.key==='=')zoomAt(G.W/2,G.H/2,1.3);else if(e.key==='-')zoomAt(G.W/2,G.H/2,1/1.3);else if(e.key==='PageUp'||e.key==='PageDown')raise(e.key==='PageUp'?30:-30,G.D-goal.f);else if(e.key==='0'){reset();front();}else return;e.preventDefault();
   });
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.active){e.stopPropagation();activate(false);}},true);
   document.addEventListener('pointerdown',e=>{if(S.active&&!el.contains(e.target))activate(false);},true);
@@ -582,7 +594,7 @@ const style=document.createElement('style');style.textContent=`
 .bo-box{position:relative;color:#0B2D4F;font-family:system-ui,sans-serif}.bo-box .bo-sub{margin:4px 0;color:#52606d;font-size:12.5px}.bo-box .bo-legend{overflow:visible}
 .bo-tip{position:absolute;z-index:5;pointer-events:none;background:#0B2D4F;color:#fff;font-size:12px;line-height:1.45;padding:7px 9px;border-radius:7px;box-shadow:0 4px 14px rgba(11,45,79,.25);max-width:260px}
 .bo-tip i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}.bo-tip b{font-variant-numeric:tabular-nums}
-.bo-stage{position:relative;height:360px;margin:6px 0 8px;overflow:hidden;border-radius:8px;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}.bo-stage.on{cursor:grab;touch-action:none;box-shadow:inset 0 0 0 1.5px #007F79}.bo-stage.drag{cursor:grabbing}.bo-stage:focus{outline:0}.bo-stage:focus-visible{outline:2px solid #007F79;outline-offset:1px}
+.bo-stage{position:relative;height:360px;margin:6px 0 8px;overflow:hidden;border-radius:8px;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}.bo-stage.on{cursor:grab;touch-action:none;box-shadow:inset 0 0 0 1.5px #007F79}.bo-stage.drag{cursor:grabbing}.bo-stage.lift{cursor:ns-resize}.bo-stage:focus{outline:0}.bo-stage:focus-visible{outline:2px solid #007F79;outline-offset:1px}
 .bo-geo{display:flex;align-items:center;gap:6px}.bo-floor text{font-family:'Arial Black','Helvetica Neue',Impact,Arial,sans-serif;font-weight:900}
 .bo-box .bo-stage svg.bo-floor,.bo-box .bo-stage svg.bo-face{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;overflow:visible;pointer-events:none}
 .bo-sound{position:absolute;left:8px;bottom:6px;display:flex;align-items:center;justify-content:center;gap:6px;min-width:36px;height:36px;padding:0 8px;font-family:inherit;font-size:12px;font-weight:600;border:1px solid #cfd8e1;border-radius:8px;background:rgba(255,255,255,.92);color:#52606d;cursor:pointer}.bo-sound[hidden]{display:none}.bo-sound:hover,.bo-sound.on{color:#007F79;border-color:#007F79}.bo-sound:focus-visible{outline:2px solid #007F79;outline-offset:1px}
@@ -606,7 +618,7 @@ function paint(){
   if(!STATE.orb){STATE.orb=orbStage();tips(STATE.orb.el);}
   STATE.orb.set(data.site||'',total,groups,(data.site||'')+': '+groups.map(q=>i18n.text(KINDS[q.k][0])+' '+q.ips.length).join(', '));STATE.orb.mount(box.querySelector('.bo-slot'));
 }
-window.BotsOrbit={version:'1.0.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
+window.BotsOrbit={version:'1.1.0',kinds:KINDS,config:CONFIG,get stage(){return STATE.orb;},draw(root,data){
   const first=!last;last={root,data};paint();
   if(first)new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(()=>{const w=last.root.querySelector('.bo-box')?.clientWidth;if(w&&w!==width)paint();},120);}).observe(root);
 }};

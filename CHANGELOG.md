@@ -1,3 +1,7 @@
+## 1.1.0 – 2026-12-26
+
+While zoomed in, the right mouse button (or Page Up and Page Down) moves the camera higher or lower.
+
 ## 1.0.0 – 2026-12-26
 
 0.2 seconds, every kind of good bot at its own height.

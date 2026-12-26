@@ -17,7 +17,7 @@ npx serve
 - `index.html`: the animation with three sets of example data, and a switch that lets the numbers change
 - `versions.html`: every version since the first 2D one, side by side with the same data
 
-Click for sound, drag to turn and tilt, click and scroll to move forward, double-click to go back.
+Click for sound, drag to turn and tilt, click and scroll to move forward, drag with the right button to go higher or lower, double-click to go back.
 
 ## Use it
 
